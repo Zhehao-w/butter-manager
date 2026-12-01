@@ -902,9 +902,18 @@ button.game-link:focus-visible {
   align-items: center;
   gap: 8px;
 }
-.library-sort-controls > button {
+.library-sort-controls > .library-playing-sort {
+  flex: none;
+  width: 144px;
   height: var(--toolbar-control-height);
-  padding-inline: 11px;
+  padding-inline: 9px 24px;
+  background-position: right 8px center;
+  font-size: 12px;
+}
+.library-playing-sort.active {
+  color: #246cc5;
+  background-color: #edf4ff;
+  border-color: #aacaf5;
 }
 .library-sort-controls .sort-control {
   gap: 6px;

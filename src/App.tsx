@@ -34,6 +34,8 @@ import {
   gameSearchFields,
   indexGames,
   isAssociatedFile,
+  librarySortOptions,
+  librarySorts,
   normalizeSearch,
   sortGames,
   versionInput,
@@ -119,6 +121,7 @@ type SettingsSection = 'library' | 'mtool';
 type Choice = ScanChoice;
 const LIBRARY_ROW_HEIGHT = 72;
 const LIBRARY_CARD_HEIGHT = 288;
+const PLAYING_SORTS = ['follow', ...librarySorts] as const;
 
 function launchBlockReason(game: Game, check?: LibraryPathCheck): string | undefined {
   if (check && check.state !== 'available') return check.message;
@@ -301,16 +304,11 @@ export default function App() {
     }
   }
   const [search, setSearch] = useState('');
-  const [sort, setSort] = useSavedSort<LibrarySort>('library', 'name-asc', [
-    'name-asc',
-    'name-desc',
-    'added-asc',
-    'added-desc',
-    'played-asc',
-    'played-desc',
-  ]);
+  const [sort, setSort] = useSavedSort('library', 'name-asc', librarySorts);
   const [sortPriority, setSortPriority] = useLibrarySortPriority();
+  const [playingRule, setPlayingRule] = useSavedSort('library.playing', 'follow', PLAYING_SORTS);
   const playingFirst = sortPriority === 'playing';
+  const playingOrder = playingFirst ? (playingRule === 'follow' ? sort : playingRule) : undefined;
   const [filters, setFilters] = useState(emptyFilters);
   const [otherEnginesOnly, setOtherEnginesOnly] = useState(false);
   const [quickEngineCount, setQuickEngineCount] = useState(5);
@@ -366,7 +364,7 @@ export default function App() {
   useLayoutEffect(() => {
     viewScroll.current.library = 0;
     if (libraryScroll.current) libraryScroll.current.scrollTop = 0;
-  }, [search, sort, playingFirst, issuesOnly, filters, otherEnginesOnly]);
+  }, [search, sort, playingOrder, issuesOnly, filters, otherEnginesOnly]);
   const [scanId, setScanId] = useState<string | null>(null);
   const [taskId, setTaskId] = useState<string | null>(null);
   const [showCheckBanner, setShowCheckBanner] = useState(false);
@@ -723,8 +721,8 @@ export default function App() {
     [games, pathChecks],
   );
   const sortedGames = useMemo(
-    () => sortGames(games, sort, playingFirst),
-    [games, sort, playingFirst],
+    () => sortGames(games, sort, playingOrder),
+    [games, sort, playingOrder],
   );
   const searchableGames = useMemo(
     () => new Map(games.map((game) => [game.id, gameSearchFields(game).map(normalizeSearch)])),
@@ -848,7 +846,7 @@ export default function App() {
   );
   prepareLibraryReorder.current = useLibraryReorder(
     libraryScroll,
-    `${layout}:${cardColumns}:${sort}:${playingFirst}:${search}:${JSON.stringify(filters)}:${issuesOnly}:${otherEnginesOnly}`,
+    `${layout}:${cardColumns}:${sort}:${playingOrder ?? ''}:${search}:${JSON.stringify(filters)}:${issuesOnly}:${otherEnginesOnly}`,
     (playingFirst || sort.startsWith('played')) && !previewOpen && !importOpen && !settingsOpen,
   );
   const virtualizer = useVirtualizer<HTMLElement, HTMLElement>({
@@ -1183,25 +1181,39 @@ export default function App() {
                     {selectionMode ? '结束选择' : '批量选择'}
                   </button>
                   <div className="library-sort-controls">
-                    <button
-                      type="button"
-                      className={`library-filter-button ${playingFirst ? 'active' : ''}`}
-                      aria-pressed={playingFirst}
-                      onClick={() => setSortPriority(playingFirst ? 'none' : 'playing')}
+                    <select
+                      className={`library-playing-sort${playingFirst ? ' active' : ''}`}
+                      aria-label="正在玩优先排序"
+                      value={playingFirst ? playingRule : 'none'}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setSortPriority(value === 'none' ? 'none' : 'playing');
+                        if (value !== 'none' && value !== 'restore') {
+                          setPlayingRule(value as LibrarySort | 'follow');
+                        }
+                      }}
                     >
-                      正在玩优先
-                    </button>
+                      <option value="none">正在玩 · 不优先</option>
+                      {!playingFirst && playingRule !== 'follow' && (
+                        <option value="restore">正在玩 · 恢复上次</option>
+                      )}
+                      <option value="follow">正在玩 · 跟随主排序</option>
+                      {librarySortOptions.map(([value, , label]) => (
+                        <option key={value} value={value}>
+                          正在玩 · {label}
+                        </option>
+                      ))}
+                    </select>
                     <SortField
                       label="游戏排序"
                       value={sort}
                       onChange={(value) => setSort(value as LibrarySort)}
                     >
-                      <option value="name-asc">游戏名 · 正序</option>
-                      <option value="name-desc">游戏名 · 倒序</option>
-                      <option value="added-desc">入库时间 · 最新</option>
-                      <option value="added-asc">入库时间 · 最早</option>
-                      <option value="played-desc">运行时间 · 最近</option>
-                      <option value="played-asc">运行时间 · 最早</option>
+                      {librarySortOptions.map(([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ))}
                     </SortField>
                   </div>
                 </div>

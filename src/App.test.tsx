@@ -4088,13 +4088,14 @@ describe('scan synchronization races', () => {
 });
 
 describe('library sorting', () => {
-  it('remembers playing-first priority independently of the sort order within each group', async () => {
+  it('preserves legacy priority and remembers each group order when toggling or reopening', async () => {
     const library = [
       makeGame({
         id: 'a',
         display_title: 'Game A',
         play_status: 'PLAYING',
         created_at: '2026-11-01',
+        last_launched_at: '2026-11-06',
       }),
       makeGame({
         id: 'b',
@@ -4107,6 +4108,7 @@ describe('library sorting', () => {
         display_title: 'Game C',
         play_status: 'PLAYING',
         created_at: '2026-11-03',
+        last_launched_at: '2026-11-05',
       }),
       makeGame({
         id: 'd',
@@ -4116,32 +4118,37 @@ describe('library sorting', () => {
       }),
     ];
     vi.mocked(api.games).mockResolvedValue(library);
-    const gamesInOrder = () =>
+    localStorage.setItem('butter-manager.sort.library.priority', 'playing');
+    const gamesInOrder = (view = '游戏列表') =>
       Array.from(
-        screen.getByLabelText('游戏列表').querySelectorAll<HTMLElement>('[data-library-game]'),
+        screen.getByLabelText(view).querySelectorAll<HTMLElement>('[data-library-game]'),
         (item) => item.dataset.libraryGame,
       );
-    const priority = () => screen.getByRole('button', { name: '正在玩优先' });
+    const priority = () =>
+      screen.getByRole<HTMLSelectElement>('combobox', { name: '正在玩优先排序' });
     const sortOrder = () => screen.getByRole<HTMLSelectElement>('combobox', { name: '游戏排序' });
     const { unmount } = render(<App />);
     await screen.findByRole('button', { name: 'Game A' });
-    expect(priority().getAttribute('aria-pressed')).toBe('false');
+    expect(priority().value).toBe('follow');
     fireEvent.change(sortOrder(), { target: { value: 'added-desc' } });
-    expect(gamesInOrder()).toEqual(['b', 'c', 'd', 'a']);
-    fireEvent.click(priority());
     expect(gamesInOrder()).toEqual(['c', 'a', 'b', 'd']);
-    fireEvent.change(sortOrder(), { target: { value: 'name-asc' } });
+    fireEvent.change(priority(), { target: { value: 'played-desc' } });
     expect(gamesInOrder()).toEqual(['a', 'c', 'b', 'd']);
-    fireEvent.change(sortOrder(), { target: { value: 'added-desc' } });
+    fireEvent.change(sortOrder(), { target: { value: 'name-desc' } });
+    expect(gamesInOrder()).toEqual(['a', 'c', 'd', 'b']);
     unmount();
 
     render(<App />);
     await screen.findByRole('button', { name: 'Game A' });
-    expect(priority().getAttribute('aria-pressed')).toBe('true');
-    expect(sortOrder().value).toBe('added-desc');
-    expect(gamesInOrder()).toEqual(['c', 'a', 'b', 'd']);
-    fireEvent.click(priority());
-    expect(gamesInOrder()).toEqual(['b', 'c', 'd', 'a']);
+    expect(priority().value).toBe('played-desc');
+    expect(sortOrder().value).toBe('name-desc');
+    fireEvent.change(priority(), { target: { value: 'none' } });
+    expect(gamesInOrder()).toEqual(['d', 'c', 'b', 'a']);
+    fireEvent.change(priority(), { target: { value: 'restore' } });
+    expect(priority().value).toBe('played-desc');
+    expect(gamesInOrder()).toEqual(['a', 'c', 'd', 'b']);
+    fireEvent.click(screen.getByRole('button', { name: '卡片视图' }));
+    expect(gamesInOrder('游戏卡片')).toEqual(['a', 'c', 'd', 'b']);
   });
 
   it.each(['list', 'grid'] as const)(

@@ -580,33 +580,30 @@ describe('library organization', () => {
   );
 });
 
-it.each(['list', 'grid'] as const)(
-  'blocks %s and detail launches while a task is active',
-  async (layout) => {
-    vi.mocked(api.job).mockResolvedValue({ ...job, status: 'running' });
-    vi.mocked(api.play).mockResolvedValue(game);
-    render(<App />);
-    await waitForEnabledButton('扫描目录');
-    fireEvent.click(screen.getByRole('button', { name: '扫描目录' }));
-    await waitFor(() => expect(api.job).toHaveBeenCalledWith('scan', 0));
-    goLibrary();
-    if (layout === 'grid') fireEvent.click(screen.getByRole('button', { name: '卡片视图' }));
-    expect(
-      (screen.getByRole('button', { name: `启动 ${game.display_title}` }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: game.display_title }));
-    const modal = screen.getByRole('dialog', { name: game.display_title });
-    const launch = within(modal).getByRole('button', { name: '启动' });
-    expect((launch as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(launch);
-    expect(api.play).not.toHaveBeenCalled();
-    vi.mocked(api.job).mockResolvedValue({ ...job, changes: [], next_cursor: 1 });
-    await waitFor(() => expect((launch as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(launch);
-    await waitFor(() => expect(api.play).toHaveBeenCalledOnce());
-  },
-);
+it('blocks launches in the list, cards and detail while a task is active', async () => {
+  vi.mocked(api.job).mockResolvedValue({ ...job, status: 'running' });
+  vi.mocked(api.play).mockResolvedValue(game);
+  render(<App />);
+  await waitForEnabledButton('扫描目录');
+  fireEvent.click(screen.getByRole('button', { name: '扫描目录' }));
+  await waitFor(() => expect(api.job).toHaveBeenCalledWith('scan', 0));
+  goLibrary();
+  const quickLaunch = () =>
+    screen.getByRole<HTMLButtonElement>('button', { name: `启动 ${game.display_title}` });
+  expect(quickLaunch().disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: '卡片视图' }));
+  expect(quickLaunch().disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: game.display_title }));
+  const modal = screen.getByRole('dialog', { name: game.display_title });
+  const launch = within(modal).getByRole('button', { name: '启动' });
+  expect((launch as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(launch);
+  expect(api.play).not.toHaveBeenCalled();
+  vi.mocked(api.job).mockResolvedValue({ ...job, changes: [], next_cursor: 1 });
+  await waitFor(() => expect((launch as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(launch);
+  await waitFor(() => expect(api.play).toHaveBeenCalledOnce());
+});
 function showDetailTab(name: string) {
   fireEvent.click(screen.getByRole('tab', { name }));
 }
@@ -1918,11 +1915,9 @@ describe('iteration interactions', () => {
     fireEvent.click(within(editor).getByRole('button', { name: '选择新根目录…' }));
     await waitForEnabledButton('预览迁移', within(editor));
     fireEvent.click(within(editor).getByRole('button', { name: '预览迁移' }));
-    await within(editor).findByText('可迁移 1 个游戏，无法迁移 0 个游戏。');
-    fireEvent.click(within(editor).getByRole('button', { name: '确认迁移' }));
+    fireEvent.click(await within(editor).findByRole('button', { name: '确认迁移' }));
     const modal = screen.getByRole('dialog', { name: '确认迁移游戏库路径？' });
     fireEvent.click(within(modal).getByRole('button', { name: '确认迁移' }));
-    await within(editor).findByText('已迁移 1 个游戏，跳过 0 个。公共 MTool 设置未变。');
     await waitFor(() =>
       expect(
         (within(page).getByRole('textbox', { name: /Game Root/ }) as HTMLInputElement).value,

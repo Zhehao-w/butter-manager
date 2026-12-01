@@ -210,26 +210,23 @@ export function SaveEditor({
       setCategory('variables');
     });
   }
-  function trustBeforeWrite(action: () => void) {
-    if (
-      document &&
+  function needsSourceConfirmation() {
+    return (
+      !!document &&
       (document.slot.format === 'RenPy' || document.slot.format === 'Persistent') &&
       document.signature?.status !== 'local' &&
       !sourceTrusted(document)
-    )
-      setPendingTrust(() => action);
+    );
+  }
+  function trustBeforeWrite(action: () => void) {
+    if (needsSourceConfirmation()) setPendingTrust(() => action);
     else action();
   }
   useWindowCloseGuard({
     dirty,
     busy: busy || !!valueEditor || !!pendingTrust,
     save: async () => {
-      if (
-        document &&
-        ['RenPy', 'Persistent'].includes(document.slot.format) &&
-        document.signature?.status !== 'local' &&
-        !sourceTrusted(document)
-      ) {
+      if (needsSourceConfirmation()) {
         throw new Error('请先在存档编辑器中确认来源并保存，再关闭窗口。');
       }
       return save();

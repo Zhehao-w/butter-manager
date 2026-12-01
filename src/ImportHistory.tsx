@@ -19,6 +19,15 @@ function resultText(item: ImportItem) {
     : '新增到游戏库';
 }
 
+function rollbackBlockerFor(item: ImportItem, game?: Game) {
+  if (!item.update || item.state !== 'completed') return null;
+  if (!game) return '游戏已不在库中，无法回退。';
+  if (item.rollback_blocker) return item.rollback_blocker;
+  if (game.current_version !== item.selection.version)
+    return '游戏已变更版本，无法从这条记录回退。';
+  return item.update.rollback_available ? null : '旧版本不在回收站，无法回退。';
+}
+
 export function MtoolCleanupStatus({ item }: { item: ImportItem }) {
   if (!item.mtool_cleanup) return null;
   if (item.state === 'rolled_back' || item.state === 'withdrawn')
@@ -142,6 +151,7 @@ export function ImportHistory({
       : records;
   }, [records, search]);
   const detail = detailKey ? records.find((record) => record.key === detailKey) : undefined;
+  const rollbackBlocker = detail && rollbackBlockerFor(detail.item, detail.game);
   useLayoutEffect(() => {
     if (search !== lastSearch.current) {
       offset.current = 0;
@@ -288,24 +298,18 @@ export function ImportHistory({
                   查看游戏
                 </button>
               )}
-              {detail.item.update &&
-                detail.item.state === 'completed' &&
-                detail.item.update.rollback_available && (
-                  <button
-                    className="warning"
-                    disabled={
-                      rollbackDisabled ||
-                      !detail.game ||
-                      detail.game.current_version !== detail.item.selection.version
-                    }
-                    onClick={() => {
-                      setDetailKey(null);
-                      onRollback(detail.planId, detail.index);
-                    }}
-                  >
-                    回退旧版本
-                  </button>
-                )}
+              {detail.item.update && detail.item.state === 'completed' && (
+                <button
+                  className="warning"
+                  disabled={rollbackDisabled || !!rollbackBlocker}
+                  onClick={() => {
+                    setDetailKey(null);
+                    onRollback(detail.planId, detail.index);
+                  }}
+                >
+                  回退旧版本
+                </button>
+              )}
             </div>
           }
         >
@@ -379,14 +383,7 @@ export function ImportHistory({
                 </p>
               ))}
               <p className="muted">旧版移入回收站，清空后无法回退。</p>
-              {detail.item.state === 'completed' &&
-                (!detail.item.update.rollback_available ? (
-                  <p className="muted">旧版本不在回收站，无法回退。</p>
-                ) : !detail.game ? (
-                  <p className="muted">游戏已不在库中，无法回退。</p>
-                ) : detail.game.current_version !== detail.item.selection.version ? (
-                  <p className="muted">游戏已变更版本，无法从这条记录回退。</p>
-                ) : null)}
+              {rollbackBlocker && <p className="muted">{rollbackBlocker}</p>}
             </section>
           )}
           {detail.item.error && <p className="notice">{detail.item.error}</p>}

@@ -1399,13 +1399,39 @@ describe('batch import flow', () => {
         },
       ],
     };
-    vi.mocked(api.importPlans).mockResolvedValue([updated]);
+    const older: ImportPlan = {
+      ...updated,
+      id: 'older',
+      items: [
+        {
+          ...updated.items[0],
+          selection: { ...updated.items[0].selection, title: '较早的同版本更新' },
+          rollback_blocker: '只能回退最近一次尚未回退的更新。',
+        },
+      ],
+    };
+    vi.mocked(api.importPlans).mockResolvedValue([updated, older]);
     vi.mocked(api.rollbackVersion).mockResolvedValue('rollback');
     render(<ImportPage {...props()} games={[{ ...oldGame, current_version: 'v1.2' }]} />);
     fireEvent.click(await screen.findByRole('tab', { name: /导入记录/ }));
-    expect(screen.getByText('更新 v1.1 → v1.2')).toBeTruthy();
+    expect(screen.getAllByText('更新 v1.1 → v1.2')).toHaveLength(2);
     expect(screen.queryByText('保留内部旧存档')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '详情' }));
+    fireEvent.click(
+      within(screen.getByRole('article', { name: '较早的同版本更新' })).getByRole('button', {
+        name: '详情',
+      }),
+    );
+    const oldDetail = screen.getByRole('dialog', { name: '导入记录详情' });
+    expect(within(oldDetail).getByText('只能回退最近一次尚未回退的更新。')).toBeTruthy();
+    expect(
+      (within(oldDetail).getByRole('button', { name: '回退旧版本' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    fireEvent.click(within(oldDetail).getByRole('button', { name: '关闭弹窗' }));
+    fireEvent.click(
+      within(screen.getByRole('article', { name: candidate.suggested_title })).getByRole('button', {
+        name: '详情',
+      }),
+    );
     expect(screen.getByText('1 个文件 · 7 B')).toBeTruthy();
     expect(screen.getByText('保留内部旧存档')).toBeTruthy();
     expect(screen.queryByText(/关联已有游戏：/)).toBeNull();
@@ -1516,7 +1542,6 @@ describe('batch import flow', () => {
       ...page,
       id: 'analysis-again',
       changes: [
-        candidate,
         {
           ...candidate,
           install_path: 'D:/Incoming/Another',
@@ -1531,10 +1556,10 @@ describe('batch import flow', () => {
       ((await screen.findByRole('checkbox', { name: '选择 Another' })) as HTMLInputElement).checked,
     ).toBe(true);
     await waitFor(() =>
-      expect(api.importAnalyze).toHaveBeenLastCalledWith([
-        candidate.install_path,
-        'D:/Incoming/Another',
-      ]),
+      expect(api.importAnalyze).toHaveBeenLastCalledWith(['D:/Incoming/Another'], {
+        scanId: 'analysis',
+        sources: [candidate.install_path],
+      }),
     );
     await waitForEnabledButton('添加文件夹');
     expect((screen.getByRole('textbox', { name: '游戏名称' }) as HTMLInputElement).value).toBe(

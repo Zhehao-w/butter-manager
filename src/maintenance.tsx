@@ -4,7 +4,7 @@ import { QspConfiguration } from './QspConfiguration';
 import { localQsp } from './qsp';
 import { BrowseButton, CardTitle, Modal } from './ui';
 import { DeleteGameDialog } from './DeleteGameDialog';
-import { isAssociatedFile } from './library';
+import { isAssociatedFile, launchFileParent } from './library';
 import type { Game, DeleteReport, LibraryPathCheck, RelocateGame } from './types';
 
 export const pathStateText: Record<LibraryPathCheck['state'], string> = {
@@ -117,8 +117,7 @@ export function RelocationEditor({
                     setPlan({
                       ...plan,
                       main_executable: file,
-                      working_directory:
-                        file?.replaceAll('\\', '/').split('/').slice(0, -1).join('/') || '.',
+                      working_directory: launchFileParent(file),
                       launch_type: isAssociatedFile(file) ? 'DIRECT' : plan.launch_type,
                       mtool_target_exe:
                         plan.launch_type === 'MTOOL' && file && !isAssociatedFile(file)
@@ -136,8 +135,7 @@ export function RelocationEditor({
                       setPlan({
                         ...plan,
                         main_executable: file,
-                        working_directory:
-                          file.replaceAll('\\', '/').split('/').slice(0, -1).join('/') || '.',
+                        working_directory: launchFileParent(file),
                         launch_type: isAssociatedFile(file) ? 'DIRECT' : plan.launch_type,
                         mtool_target_exe:
                           plan.launch_type === 'MTOOL' && !isAssociatedFile(file)

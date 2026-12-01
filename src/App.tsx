@@ -34,6 +34,7 @@ import {
   gameSearchFields,
   indexGames,
   isAssociatedFile,
+  launchFileParent,
   librarySortOptions,
   librarySorts,
   normalizeSearch,
@@ -108,8 +109,6 @@ const lines = (text: string) =>
     .map((s) => s.trim())
     .filter(Boolean);
 const optional = (value: string) => value.trim() || null;
-const parentOf = (value: string | null) =>
-  value?.replaceAll('\\', '/').split('/').slice(0, -1).join('/') || '.';
 const statusText: Record<string, string> = {
   pending: '待分析',
   ready: '待确认',
@@ -2042,28 +2041,14 @@ export default function App() {
   );
 }
 
-function TaskProgress({
-  page,
-  onCancel,
-  onSkip,
-}: {
-  page: JobPage;
-  onCancel: () => void;
-  onSkip?: (path: string) => void;
-}) {
+function TaskProgress({ page, onCancel }: { page: JobPage; onCancel: () => void }) {
   return (
     <section className="panel task-panel" role="status">
       <div className="section-heading">
         <div>
           <h3>
-            {page.kind === 'scan'
-              ? '扫描'
-              : page.kind === 'analysis'
-                ? '分析'
-                : page.kind === 'paths'
-                  ? '检查目录'
-                  : '加入游戏库'}{' '}
-            · {page.status === 'cancel_requested' ? '正在取消，等待磁盘操作返回…' : page.phase}
+            {page.kind === 'analysis' ? '分析' : '加入游戏库'} ·{' '}
+            {page.status === 'cancel_requested' ? '正在取消，等待磁盘操作返回…' : page.phase}
           </h3>
           <p>
             {page.total
@@ -2080,12 +2065,11 @@ function TaskProgress({
         <ProgressBar label="任务完成进度" max={page.total} value={page.processed} />
       )}
       {page.idle_ms >= 3000 && page.status === 'running' && (
-        <p className="muted">目录读取较久，可能正在等待磁盘响应；可以取消或跳过当前游戏。</p>
+        <p className="muted">目录读取较久，可能正在等待磁盘响应。可以取消当前任务。</p>
       )}
       {Object.entries(page.active).map(([path, current]) => (
         <div className="active-item" key={path}>
           <span className="path">{current}</span>
-          {onSkip && <button onClick={() => onSkip(path)}>跳过此游戏</button>}
         </div>
       ))}
     </section>
@@ -3144,7 +3128,7 @@ function GameDetail({
       ...(current.launch_type === 'MTOOL'
         ? { mtool_target_exe: executable }
         : current.launch_type === 'DIRECT'
-          ? { working_directory: parentOf(executable) }
+          ? { working_directory: launchFileParent(executable) }
           : {}),
     }));
     setDebugText('');
@@ -3615,7 +3599,7 @@ function GameDetail({
                         launch_type: mode,
                         mtool_target_exe: mode === 'MTOOL' ? current.main_executable : null,
                         working_directory:
-                          mode === 'MTOOL' ? '.' : parentOf(current.main_executable),
+                          mode === 'MTOOL' ? '.' : launchFileParent(current.main_executable),
                         external_player: null,
                       }));
                       setDebugText('');
@@ -3662,7 +3646,7 @@ function GameDetail({
                           const exe = optional(event.target.value);
                           field('main_executable', exe);
                           if (draft.launch_type === 'MTOOL') field('mtool_target_exe', exe);
-                          else field('working_directory', parentOf(exe));
+                          else field('working_directory', launchFileParent(exe));
                         }}
                       />
                       <BrowseButton
@@ -3684,10 +3668,10 @@ function GameDetail({
                               }
                               field('main_executable', exe);
                               if (draft.launch_type === 'MTOOL') field('mtool_target_exe', exe);
-                              else field('working_directory', parentOf(exe));
+                              else field('working_directory', launchFileParent(exe));
                               if (isAssociatedFile(exe)) {
                                 field('launch_type', 'DIRECT');
-                                field('working_directory', parentOf(exe));
+                                field('working_directory', launchFileParent(exe));
                               }
                             }
                           })

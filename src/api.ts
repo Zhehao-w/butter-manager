@@ -84,7 +84,8 @@ export const api = {
   chooseImportSources: () => invoke<string[]>('choose_import_sources'),
   discoverImportSources: (sources: string[]) =>
     invoke<ImportSourceDiscovery>('discover_import_sources', { sources }),
-  importAnalyze: (sources: string[]) => invoke<string>('start_import_analysis', { sources }),
+  importAnalyze: (sources: string[], previous?: { scanId: string; sources: string[] }) =>
+    invoke<string>('start_import_analysis', { sources, previous }),
   importMatches: (scanId: string) =>
     invoke<Record<string, ImportMatch[]>>('import_matches', { scanId }),
   importMemories: (gameId: string) => invoke<ImportMemory[]>('import_memories', { gameId }),

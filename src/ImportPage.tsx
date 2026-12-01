@@ -525,8 +525,12 @@ export function ImportPage({
   }
   async function analyzeSources(sources: string[]) {
     if (!sources.length) return;
-    const all = [...new Set([...newCandidates.map((c) => c.install_path), ...sources])];
-    const id = await api.importAnalyze(all);
+    const fresh = new Set(sources);
+    const retained = newCandidates.map((c) => c.install_path).filter((path) => !fresh.has(path));
+    const id =
+      scanId && retained.length
+        ? await api.importAnalyze([...fresh], { scanId, sources: retained })
+        : await api.importAnalyze([...fresh, ...retained]);
     setPlanId(null);
     setView('new');
     setScanId(id);

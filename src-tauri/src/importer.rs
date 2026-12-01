@@ -159,6 +159,30 @@ pub fn analyze(job: &Arc<Job>, sources: &[String], workers: usize) -> Result<()>
     Ok(())
 }
 
+pub(crate) fn reuse_analysis(
+    sources: &mut Vec<String>,
+    previous: Option<&Job>,
+    retained: Vec<String>,
+) -> Vec<ScanCandidate> {
+    let mut seen: HashSet<_> = sources.iter().cloned().collect();
+    let previous = previous.filter(|job| job.kind == "import_analysis" && !job.is_active());
+    let mut cached = Vec::new();
+    for source in retained {
+        if !seen.insert(source.clone()) {
+            continue;
+        }
+        if let Some(candidate) = previous
+            .and_then(|job| job.candidate(&source))
+            .filter(|candidate| candidate.status == "ready")
+        {
+            cached.push(candidate);
+        } else {
+            sources.push(source);
+        }
+    }
+    cached
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Selection {
     /// Missing in older journals/callers: inherit an update's saved strategy.
@@ -288,6 +312,18 @@ pub struct Item {
     source_id: String,
     payload_id: Option<String>,
 }
+impl Item {
+    fn terminal(&self) -> bool {
+        matches!(
+            self.state.as_str(),
+            "completed" | "withdrawn" | "rolled_back"
+        )
+    }
+
+    pub(crate) fn cleanup_pending(&self) -> bool {
+        self.state == "completed" && self.mtool_cleanup.as_ref().is_some_and(|c| c.pending())
+    }
+}
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Plan {
     pub id: String,
@@ -318,9 +354,17 @@ pub struct ItemView {
     pub cross_volume: bool,
     pub blockers: Vec<String>,
     pub update: Option<UpdateData>,
+    pub rollback_blocker: Option<&'static str>,
     pub mtool_cleanup: Option<CleanupView>,
 }
 impl Plan {
+    pub(crate) fn affected_update_games(&self, withdraw: bool) -> impl Iterator<Item = &str> {
+        self.items
+            .iter()
+            .filter(move |item| !item.terminal() || !withdraw && item.cleanup_pending())
+            .filter_map(|item| item.selection.existing_id.as_deref())
+    }
+
     fn view(&self) -> PlanView {
         PlanView {
             id: self.id.clone(),
@@ -342,6 +386,7 @@ impl Plan {
                     cross_volume: i.cross_volume,
                     blockers: i.blockers.clone(),
                     update: i.update.clone(),
+                    rollback_blocker: None,
                     mtool_cleanup: i.mtool_cleanup.as_ref().map(CleanupJournal::view),
                 })
                 .collect(),
@@ -447,33 +492,8 @@ impl ImportStore {
                         ) {
                             return Err(invalid("导入项目状态无法识别"));
                         }
-                        if item.blockers.is_empty()
-                            && (item.update.is_some()
-                                || !matches!(item.state.as_str(), "completed" | "withdrawn"))
-                        {
-                            let manifest_path =
-                                directory.join(format!("{}-{index}.manifest", plan.id));
-                            let metadata = fs::symlink_metadata(&manifest_path)?;
-                            if scanner::is_link(&metadata) || !metadata.is_file() {
-                                return Err(invalid("导入文件清单不能是链接或目录"));
-                            }
-                            if metadata.len() > 256 * 1024 * 1024 {
-                                return Err(invalid("导入文件清单超过读取上限"));
-                            }
-                            item.manifest = Arc::new(
-                                serde_json::from_reader(BufReader::with_capacity(
-                                    64 * 1024,
-                                    File::open(manifest_path)?,
-                                ))
-                                .map_err(|e| invalid(e.to_string()))?,
-                            );
-                            let mut seen = HashSet::new();
-                            for entry in item.manifest.iter() {
-                                let relative = paths::relative_path(&entry.path)?;
-                                if !seen.insert(paths::path_key(&relative)?) {
-                                    return Err(invalid("导入文件清单包含重复路径"));
-                                }
-                            }
+                        if item.blockers.is_empty() && !item.terminal() {
+                            item.manifest = Self::read_manifest(&directory, &plan.id, index)?;
                         }
                         updater::validate_record(&plan.id, &plan.root, index, item)?;
                         mtool_cleanup::validate_journal(item)?;
@@ -512,6 +532,28 @@ impl ImportStore {
         }
         Ok(())
     }
+    fn read_manifest(directory: &Path, id: &str, index: usize) -> Result<Arc<Vec<Entry>>> {
+        let path = directory.join(format!("{id}-{index}.manifest"));
+        let metadata = fs::symlink_metadata(&path)?;
+        if scanner::is_link(&metadata) || !metadata.is_file() {
+            return Err(invalid("导入文件清单不能是链接或目录"));
+        }
+        if metadata.len() > 256 * 1024 * 1024 {
+            return Err(invalid("导入文件清单超过读取上限"));
+        }
+        let entries: Vec<Entry> =
+            serde_json::from_reader(BufReader::with_capacity(64 * 1024, File::open(path)?))
+                .map_err(|error| invalid(error.to_string()))?;
+        let mut seen = HashSet::new();
+        for entry in &entries {
+            let relative = paths::relative_path(&entry.path)?;
+            if !seen.insert(paths::path_key(&relative)?) {
+                return Err(invalid("导入文件清单包含重复路径"));
+            }
+        }
+        Ok(Arc::new(entries))
+    }
+
     pub fn views(&self) -> Vec<PlanView> {
         let mut views = self
             .plans
@@ -530,6 +572,11 @@ impl ImportStore {
             })
             .collect::<Vec<_>>();
         views.sort_by(|a, b| a.id.cmp(&b.id));
+        views
+    }
+
+    pub(crate) fn history_views(&self, latest_updates: &HashMap<String, String>) -> Vec<PlanView> {
+        let mut views = self.views();
         let recycled = views
             .iter()
             .any(|plan| {
@@ -540,13 +587,28 @@ impl ImportStore {
             .then(|| self.recycled_versions().ok())
             .flatten();
         for view in &mut views {
-            for item in &mut view.items {
+            for (index, item) in view.items.iter_mut().enumerate() {
                 if let Some(update) = &mut item.update {
                     if item.state != "completed" {
                         update.rollback_available = false;
-                    } else if let Some(recycled) = &recycled {
-                        update.rollback_available = recycled.contains_key(&update.old_id);
+                        continue;
                     }
+                    let latest = item
+                        .selection
+                        .existing_id
+                        .as_ref()
+                        .and_then(|id| latest_updates.get(id));
+                    let operation = format!("{}:{index}", view.id);
+                    item.rollback_blocker = if latest != Some(&operation) {
+                        Some("只能回退最近一次尚未回退的更新。")
+                    } else {
+                        match &recycled {
+                            Some(entries) if entries.contains_key(&update.old_id) => None,
+                            Some(_) => Some("旧版本不在回收站，无法回退。"),
+                            None => Some("无法确认回收站中的旧版本。"),
+                        }
+                    };
+                    update.rollback_available = item.rollback_blocker.is_none();
                 }
             }
         }
@@ -611,11 +673,13 @@ impl ImportStore {
         fs::rename(temp, target)?;
         let mut saved = plan.clone();
         for (index, item) in saved.items.iter_mut().enumerate() {
-            if item.update.is_none() && matches!(item.state.as_str(), "completed" | "withdrawn") {
+            if item.terminal() {
                 item.manifest = Arc::new(vec![]);
-                let path = self.directory.join(format!("{}-{index}.manifest", plan.id));
-                if exists(&path)? {
-                    fs::remove_file(path)?;
+                if item.update.is_none() {
+                    let path = self.directory.join(format!("{}-{index}.manifest", plan.id));
+                    if exists(&path)? {
+                        fs::remove_file(path)?;
+                    }
                 }
             }
         }
@@ -941,12 +1005,7 @@ impl ImportStore {
         self.ensure_recovery_clear()?;
         let mut plan = self.get(id)?;
         let settings = database.lock().unwrap().settings()?;
-        let unfinished = plan.items.iter().any(|item| {
-            !matches!(
-                item.state.as_str(),
-                "completed" | "withdrawn" | "rolled_back"
-            )
-        });
+        let unfinished = plan.items.iter().any(|item| !item.terminal());
         if unfinished
             && (settings.game_root != plan.settings.game_root
                 || settings.mtool_root != plan.settings.mtool_root
@@ -1007,13 +1066,8 @@ impl ImportStore {
         job.batch_transfer(&plan.items.iter().map(|item| item.bytes).collect::<Vec<_>>());
         for index in 0..plan.items.len() {
             job.transfer_item(&plan.items[index].selection.title, plan.items[index].bytes);
-            if matches!(
-                plan.items[index].state.as_str(),
-                "completed" | "withdrawn" | "rolled_back"
-            ) {
-                if plan.items[index].state == "completed" {
-                    self.cleanup_mtool(&mut plan, index, job, database)?;
-                }
+            if plan.items[index].terminal() {
+                self.cleanup_mtool(&mut plan, index, job, database)?;
                 job.completed_one(&plan.items[index].target);
                 continue;
             }
@@ -1315,10 +1369,7 @@ impl ImportStore {
         for index in 0..plan.items.len() {
             stopped(job)?;
             let item = plan.items[index].clone();
-            if matches!(
-                item.state.as_str(),
-                "completed" | "withdrawn" | "rolled_back"
-            ) {
+            if item.terminal() {
                 job.completed_one(&item.target);
                 continue;
             }
@@ -2284,6 +2335,42 @@ mod tests {
             .unwrap()
             .to_string_lossy()
             .into_owned()
+    }
+
+    #[test]
+    fn incremental_analysis_reuses_ready_results_and_rescans_only_fresh_or_missing_sources() {
+        let tasks = TaskManager::default();
+        let previous = tasks.begin("import_analysis", String::new()).unwrap();
+        for (path, status) in [
+            ("Old", "ready"),
+            ("Retry", "incomplete"),
+            ("Removed", "ready"),
+        ] {
+            let mut candidate = scanner::pending_candidate(Path::new(path)).unwrap();
+            candidate.install_path = path.into();
+            candidate.status = status.into();
+            previous.publish(candidate);
+        }
+        previous.finish(Ok(vec![]));
+        let mut fresh = vec!["New".into()];
+        let cached = reuse_analysis(
+            &mut fresh,
+            Some(&previous),
+            vec!["Old".into(), "Retry".into(), "Missing".into(), "New".into()],
+        );
+        assert_eq!(fresh, ["New", "Retry", "Missing"]);
+        assert_eq!(cached.len(), 1);
+        let next = tasks.begin("import_analysis", String::new()).unwrap();
+        next.retain_candidates(cached);
+        assert!(next.candidate("Old").is_some());
+        assert!(next.candidate("Removed").is_none());
+        assert!(next.page(0).changes.is_empty());
+
+        let mut fresh = vec!["Old".into()];
+        assert!(reuse_analysis(&mut fresh, Some(&previous), vec![]).is_empty());
+        assert_eq!(fresh, ["Old"]);
+        assert!(reuse_analysis(&mut fresh, None, vec!["Missing".into()]).is_empty());
+        assert_eq!(fresh, ["Old", "Missing"]);
     }
 
     #[test]

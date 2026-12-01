@@ -77,6 +77,18 @@ impl Database {
         }
         Ok(())
     }
+    pub(crate) fn latest_update_operations(
+        &self,
+    ) -> Result<std::collections::HashMap<String, String>> {
+        let mut statement = self.connection.prepare(
+            "SELECT game_id,operation FROM version_history JOIN (
+                SELECT MAX(sequence) AS sequence FROM version_history
+                WHERE status='committed' GROUP BY game_id
+            ) USING (sequence)",
+        )?;
+        let entries = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(entries.collect::<std::result::Result<_, _>>()?)
+    }
     fn write_version(
         tx: &rusqlite::Transaction<'_>,
         id: &str,
@@ -454,16 +466,6 @@ impl Database {
                 |row| row.get(0),
             )
             .optional()?)
-    }
-
-    pub fn registered_paths(&self) -> Result<std::collections::HashMap<String, String>> {
-        let mut statement = self
-            .connection
-            .prepare("SELECT install_path_key,id FROM games")?;
-        let pairs = statement
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<std::result::Result<_, _>>()?;
-        Ok(pairs)
     }
 
     pub fn register(&mut self, candidates: &[ScanCandidate]) -> Result<Vec<String>> {

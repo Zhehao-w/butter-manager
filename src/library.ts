@@ -79,3 +79,6 @@ export function displayVersion(value: string): string {
 export function isAssociatedFile(value: string | null): boolean {
   return !!value && !value.toLowerCase().endsWith('.exe');
 }
+
+export const launchFileParent = (file: string | null) =>
+  file?.replaceAll('\\', '/').split('/').slice(0, -1).join('/') || '.';

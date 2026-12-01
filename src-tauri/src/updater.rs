@@ -2195,6 +2195,8 @@ impl ImportStore {
             .lock()
             .unwrap()
             .ensure_latest_version(&item.game_id, &format!("{}:{index}", plan.id))?;
+        Self::read_manifest(&self.directory, id, index)
+            .map_err(|error| invalid(format!("回退所需的导入文件清单无法读取：{error}")))?;
         if database.lock().unwrap().version_config(&item.game_id)? != configuration(item)? {
             return Err(invalid("当前启动配置变化，请先恢复更新后的配置再回退"));
         }

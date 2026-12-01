@@ -352,10 +352,18 @@ async fn discover_import_sources(
     .await
     .map_err(|e| e.to_string())?
 }
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PreviousImportAnalysis {
+    scan_id: String,
+    sources: Vec<String>,
+}
+
 #[tauri::command]
 fn start_import_analysis(
     state: State<'_, AppState>,
-    sources: Vec<String>,
+    mut sources: Vec<String>,
+    previous: Option<PreviousImportAnalysis>,
 ) -> CommandResult<String> {
     if state.imports.has_pending_files() {
         return Err("请先在导入页继续或撤回未完成的文件操作".into());
@@ -364,15 +372,25 @@ fn start_import_analysis(
     if *gate > 0 {
         return Err("请先结束启动请求".into());
     }
-    if sources.is_empty() || sources.len() > 5000 {
+    if sources.is_empty()
+        || sources
+            .len()
+            .saturating_add(previous.as_ref().map_or(0, |p| p.sources.len()))
+            > 5000
+    {
         return Err("请选择 1–5000 个游戏目录".into());
     }
     let settings = with_db(&state, |db| db.settings())?;
+    let cached = previous.map_or_else(Vec::new, |previous| {
+        let job = state.tasks.get(&previous.scan_id).ok();
+        importer::reuse_analysis(&mut sources, job.as_deref(), previous.sources)
+    });
     let job = state
         .tasks
         .begin("import_analysis", String::new())
         .map_err(|e| e.to_string())?;
     let id = job.id.clone();
+    job.retain_candidates(cached);
     tauri::async_runtime::spawn_blocking(move || {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             importer::analyze(&job, &sources, settings.scan_workers)
@@ -419,15 +437,15 @@ fn forget_import_memory(
     game_id: String,
     memory_id: String,
 ) -> CommandResult<()> {
-    let gate = state.activity.lock().map_err(|_| "操作锁不可用")?;
-    if *gate > 0 || state.tasks.active() || state.imports.has_pending_files() {
-        return Err("请先结束当前任务或处理未完成的文件操作".into());
-    }
-    with_db(&state, |db| db.forget_import_memory(&game_id, &memory_id))
+    with_library_edit(&state, |db| db.forget_import_memory(&game_id, &memory_id))
 }
 #[tauri::command]
-fn import_plans(state: State<'_, AppState>) -> Vec<PlanView> {
-    state.imports.views()
+async fn import_plans(state: State<'_, AppState>) -> CommandResult<Vec<PlanView>> {
+    let latest_updates = with_db(&state, |db| db.latest_update_operations())?;
+    let imports = state.imports.clone();
+    tauri::async_runtime::spawn_blocking(move || imports.history_views(&latest_updates))
+        .await
+        .map_err(|error| error.to_string())
 }
 #[tauri::command]
 fn import_recovery_issues(state: State<'_, AppState>) -> Vec<crate::importer::RecoveryIssue> {
@@ -579,9 +597,7 @@ fn start_import_apply(
     let plan = state.imports.get(&plan_id).map_err(|e| e.to_string())?;
     let cleanup_retry = !withdraw
         && plan.status == "completed"
-        && plan.items.iter().any(|item| {
-            item.state == "completed" && item.mtool_cleanup.as_ref().is_some_and(|c| c.pending())
-        });
+        && plan.items.iter().any(importer::Item::cleanup_pending);
     if matches!(plan.status.as_str(), "completed" | "withdrawn") && !cleanup_retry {
         return Err("该计划已经结束".into());
     }
@@ -594,7 +610,7 @@ fn start_import_apply(
             } else {
                 "import_apply"
             },
-            plan.root,
+            plan.root.clone(),
         )
         .map_err(|e| e.to_string())?;
     let id = job.id.clone();
@@ -604,11 +620,9 @@ fn start_import_apply(
     let running = state.running.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            for item in &imports.get(&plan_id)?.items {
-                if let Some(game_id) = &item.selection.existing_id {
-                    let game = database.lock().unwrap().game(game_id)?;
-                    running.ensure_tracked_idle(&game)?;
-                }
+            for game_id in plan.affected_update_games(withdraw) {
+                let game = database.lock().unwrap().game(game_id)?;
+                running.ensure_tracked_idle(&game)?;
             }
             if withdraw {
                 imports.withdraw(&plan_id, &job, &database).map(|_| vec![])

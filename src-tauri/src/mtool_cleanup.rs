@@ -473,12 +473,7 @@ impl ImportStore {
         job: &Job,
         database: &Arc<Mutex<Database>>,
     ) -> Result<()> {
-        if plan.items[index].state != "completed"
-            || plan.items[index]
-                .mtool_cleanup
-                .as_ref()
-                .is_none_or(|c| c.targets.iter().all(|t| t.state == "recycled"))
-        {
+        if !plan.items[index].cleanup_pending() {
             return Ok(());
         }
         validate_journal(&plan.items[index])?;
@@ -951,6 +946,17 @@ mod tests {
             .targets
             .iter()
             .all(|t| t.error.is_some()));
+        let mut batch = f.store.get(&id).unwrap();
+        batch.items[0].selection.existing_id = Some("retry".into());
+        let mut unrelated = batch.items[0].clone();
+        unrelated.mtool_cleanup = None;
+        unrelated.selection.existing_id = Some("already-removed".into());
+        batch.items.insert(0, unrelated);
+        assert_eq!(
+            batch.affected_update_games(false).collect::<Vec<_>>(),
+            ["retry"]
+        );
+        assert_eq!(batch.affected_update_games(true).count(), 0);
         f.apply(&id).unwrap();
         assert!(!f.root.join("Game v2/辅助工具").exists());
     }

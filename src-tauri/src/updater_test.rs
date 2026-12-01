@@ -873,7 +873,7 @@ fn version_updates_preserve_existing_aliases_without_accumulating_names() {
 }
 #[test]
 fn sequential_updates_can_only_be_rolled_back_in_reverse_order() {
-    let f = Fixture::new();
+    let mut f = Fixture::new();
     let first = f.plan(true, true);
     f.apply(&first).unwrap();
     fs::create_dir_all(f.source.join("www/save")).unwrap();
@@ -881,7 +881,26 @@ fn sequential_updates_can_only_be_rolled_back_in_reverse_order() {
     fs::write(f.source.join("www/save/進行.sav"), b"sample").unwrap();
     let second = f.plan(true, true);
     f.apply(&second).unwrap();
+    let latest = f.db.lock().unwrap().latest_update_operations().unwrap();
+    let history = f.store.history_views(&latest);
+    let older = &history.iter().find(|plan| plan.id == first).unwrap().items[0];
+    let current = &history.iter().find(|plan| plan.id == second).unwrap().items[0];
+    assert_eq!(older.selection.version, current.selection.version);
+    assert!(older.rollback_blocker.is_some());
+    assert!(current.rollback_blocker.is_none());
+    assert!(current.update.as_ref().unwrap().rollback_available);
     assert!(f.rollback(&first).is_err());
+
+    let manifest = f.store.directory.join(format!("{second}-0.manifest"));
+    let contents = fs::read(&manifest).unwrap();
+    fs::remove_file(&manifest).unwrap();
+    f.store = ImportStore::open(f.store.directory.clone()).unwrap();
+    assert!(f.store.recovery_issues().is_empty());
+    assert!(f.store.get(&second).unwrap().items[0].manifest.is_empty());
+    let error = f.rollback(&second).unwrap_err().to_string();
+    assert!(error.contains("回退所需的导入文件清单"), "{error}");
+    assert_eq!(fs::read(f.old().join("游戏.html")).unwrap(), b"third game");
+    fs::write(manifest, contents).unwrap();
     f.rollback(&second).unwrap();
     assert_eq!(fs::read(f.old().join("游戏.html")).unwrap(), b"new game");
     f.rollback(&first).unwrap();
@@ -1610,8 +1629,9 @@ fn emptied_recycle_bin_disables_rollback_without_touching_current_game() {
         .clone();
     let recycled = f.store.recycled_version(&old_id).unwrap().unwrap();
     fs::remove_dir_all(recycled).unwrap(); // fixture bin only, never Windows' real bin
+    let latest = f.db.lock().unwrap().latest_update_operations().unwrap();
     assert!(
-        !f.store.views()[0].items[0]
+        !f.store.history_views(&latest)[0].items[0]
             .update
             .as_ref()
             .unwrap()

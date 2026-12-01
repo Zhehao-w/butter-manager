@@ -278,6 +278,13 @@ impl Job {
             data.changes = data.latest.values().cloned().collect();
         }
     }
+    pub(crate) fn retain_candidates(&self, candidates: Vec<ScanCandidate>) {
+        self.data.lock().unwrap().latest.extend(
+            candidates
+                .into_iter()
+                .map(|candidate| (candidate.install_path.clone(), candidate)),
+        );
+    }
     pub fn warn(&self, warning: String) {
         let mut data = self.data.lock().unwrap();
         if data.warnings.len() < 20 {

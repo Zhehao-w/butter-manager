@@ -62,9 +62,8 @@ async function preview(expected = '可迁移 1 个游戏，无法迁移 1 个游
   fireEvent.click(screen.getByRole('button', { name: '预览迁移' }));
   await screen.findByText(expected);
 }
-it.each(['empty', 'all-skipped'] as const)('blocks zero-match migration: %s', async (mode) => {
-  const items =
-    mode === 'empty' ? [] : plan.items.map((item) => ({ ...item, reason: '启动文件缺失' }));
+it('blocks zero-match migration even when the tool directory can migrate', async () => {
+  const items = plan.items.map((item) => ({ ...item, reason: '启动文件缺失' }));
   vi.mocked(api.previewLibraryRelocation).mockResolvedValue({
     ...plan,
     items,

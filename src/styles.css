@@ -6342,35 +6342,73 @@ button.save-editor-entry:active:not(:disabled) {
   overflow-wrap: anywhere;
   white-space: normal;
 }
+.modal.modal-tag-manager {
+  width: min(540px, calc(100vw - 44px));
+  max-height: min(560px, calc(100dvh - 48px));
+}
 .tag-manager-list {
-  max-height: 300px;
-  overflow: auto;
-  margin-top: 12px;
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
 .tag-manager-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
-  padding: 8px 0;
-  border-bottom: 1px solid #e3ecf9;
+  gap: 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
 }
-.tag-manager-name {
+.tag-manager-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  color: #6d4f89;
+  background: #f3edf9;
+}
+.tag-manager-info {
+  display: grid;
+  gap: 1px;
+  font-size: 13px;
+}
+.tag-manager-info strong {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.tag-manager-row button {
+.tag-manager-info span {
+  color: var(--field-label);
+  font-size: 11px;
+}
+.tag-manager-actions {
+  display: flex;
+  gap: 6px;
+}
+.tag-manager-actions button {
+  min-inline-size: 64px;
+  min-height: 32px;
   font-size: 12px;
-  padding: 5px 8px;
+  padding: 5px 9px;
 }
-.tag-manager-edit {
-  margin-top: 14px;
-  padding: 12px;
-  border-radius: 10px;
-  background: #f1f6fd;
+.modal-tag-manager .empty {
+  padding: 22px 12px;
 }
-.tag-manager-edit .header-actions {
-  justify-content: flex-end;
-  margin-top: 10px;
+.modal-tag-action label {
+  display: grid;
+  gap: 6px;
+  color: var(--field-label);
+  font-size: 12px;
+}
+.modal-tag-action p {
+  overflow-wrap: anywhere;
+}
+.modal-tag-action form .muted,
+.modal-tag-action .error {
+  margin: 10px 0 0;
 }

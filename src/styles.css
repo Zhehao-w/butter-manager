@@ -3925,14 +3925,17 @@ tbody tr:not(:last-child) td {
   color: #926620;
   background: #fff4df;
 }
-.play-status {
-  display: inline-flex;
-  align-items: center;
+.play-status,
+.game-tags > .game-tag {
   border-radius: 999px;
   padding: 2px 7px;
   font-size: 10px;
   line-height: 16px;
   white-space: nowrap;
+}
+.play-status {
+  display: inline-flex;
+  align-items: center;
   flex: none;
 }
 
@@ -6118,9 +6121,14 @@ button.save-editor-entry:active:not(:disabled) {
 }
 .game-tags > .game-tag {
   display: block;
+  border: 0;
+  background: #f3edf9;
+  color: #6d4f89;
 }
 .game-tags > .tag-overflow {
   flex: none;
+  background: #edf2f8;
+  color: #586b87;
 }
 .game-card .card-engine {
   display: flex;

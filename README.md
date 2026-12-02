@@ -94,7 +94,7 @@ butter-manager/
 | 游戏整理         | [收藏、标签与批量操作](docs/library-organization.md) · [游戏库查重](docs/library-duplicates.md) · [随包 MTool 清理](docs/import-mtool-cleanup.md)          |
 | 存档支持         | [存档编辑器](docs/save-editor-lite.md) · [存档识别](docs/save-detection.md)                                                                                |
 | 开发与交付       | [云端开发](docs/cloud-development.md) · [贡献与测试](CONTRIBUTING.md)                                                                                      |
-| 版本与验收进度   | [更新记录](CHANGELOG.md) · [路线图](docs/roadmap.md) · [验证记录](docs/validation.md)                                                                      |
+| 版本与功能       | [更新记录](CHANGELOG.md) · [已交付功能](docs/roadmap.md) · [验证记录](docs/validation.md)                                                                  |
 
 ## 开发
 

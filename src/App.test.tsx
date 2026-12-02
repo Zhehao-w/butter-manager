@@ -314,13 +314,29 @@ describe('library organization', () => {
     await waitFor(() => expect((rename as HTMLButtonElement).disabled).toBe(false));
     expect((deleteTag as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(within(manager).getByRole('button', { name: '重命名标签 汉化' }));
-    fireEvent.change(within(manager).getByLabelText('标签名称'), { target: { value: '剧情向' } });
-    fireEvent.click(within(manager).getByRole('button', { name: '保存名称' }));
+    const renameDialog = screen.getByRole('dialog', { name: '重命名标签' });
+    const nameInput = within(renameDialog).getByRole<HTMLInputElement>('textbox', {
+      name: '标签名称',
+    });
+    expect(document.activeElement).toBe(nameInput);
+    expect(nameInput.selectionEnd).toBe('汉化'.length);
+    fireEvent.change(nameInput, { target: { value: '剧情向' } });
+    fireEvent.click(within(renameDialog).getByRole('button', { name: '保存名称' }));
     await waitFor(() => expect(api.renameTag).toHaveBeenCalledWith('tag', '剧情向'));
     const remove = await within(manager).findByRole('button', { name: '删除标签 剧情向' });
     await waitFor(() => expect((remove as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(remove);
-    fireEvent.click(within(manager).getByRole('button', { name: '确认删除标签' }));
+    const deleteDialog = screen.getByRole('dialog', { name: '删除标签？' });
+    expect(within(deleteDialog).getByText(/从 1 个游戏移除此标记/)).toBeTruthy();
+    fireEvent.click(within(deleteDialog).getByRole('button', { name: '取消' }));
+    expect(screen.queryByRole('dialog', { name: '删除标签？' })).toBeNull();
+    expect(api.deleteTag).not.toHaveBeenCalled();
+    fireEvent.click(remove);
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: '删除标签？' })).getByRole('button', {
+        name: '确认删除标签',
+      }),
+    );
     await waitFor(() =>
       expect(within(manager).queryByRole('button', { name: '删除标签 剧情向' })).toBeNull(),
     );
@@ -405,14 +421,26 @@ describe('library organization', () => {
     fireEvent.click(within(detail).getByRole('button', { name: '管理标签' }));
     const manager = screen.getByRole('dialog', { name: '管理标签' });
     fireEvent.click(within(manager).getByRole('button', { name: '重命名标签 汉化' }));
-    fireEvent.change(within(manager).getByLabelText('标签名称'), { target: { value: '中文' } });
-    fireEvent.click(within(manager).getByRole('button', { name: '保存名称' }));
+    const renameDialog = screen.getByRole('dialog', { name: '重命名标签' });
+    const nameInput = within(renameDialog).getByRole<HTMLInputElement>('textbox', {
+      name: '标签名称',
+    });
+    fireEvent.change(nameInput, { target: { value: '中文' } });
+    fireEvent(renameDialog, new Event('cancel', { bubbles: true, cancelable: true }));
+    const discard = screen.getByRole('dialog', { name: '放弃标签名称修改？' });
+    fireEvent.click(within(discard).getByRole('button', { name: '继续编辑' }));
+    expect(nameInput.value).toBe('中文');
+    fireEvent.click(within(renameDialog).getByRole('button', { name: '保存名称' }));
     await within(manager).findByRole('button', { name: '删除标签 中文' });
     await within(detail).findByRole('button', { name: '移除标签 中文' });
     const remove = within(manager).getByRole('button', { name: '删除标签 剧情向' });
     await waitFor(() => expect((remove as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(remove);
-    fireEvent.click(within(manager).getByRole('button', { name: '确认删除标签' }));
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: '删除标签？' })).getByRole('button', {
+        name: '确认删除标签',
+      }),
+    );
     await waitFor(() =>
       expect(within(detail).queryByRole('button', { name: '移除标签 剧情向' })).toBeNull(),
     );

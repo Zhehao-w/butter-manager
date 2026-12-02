@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { api } from './api';
 import { Icon, Modal } from './ui';
@@ -260,6 +260,9 @@ export function TagEditor({
   );
 }
 
+type TagAction =
+  { kind: 'rename'; tag: LibraryTag; name: string } | { kind: 'delete'; tag: LibraryTag };
+
 export function TagManager({
   tags,
   games,
@@ -273,22 +276,42 @@ export function TagManager({
   onChanged: () => Promise<void>;
   onClose: () => void;
 }) {
-  const [editing, setEditing] = useState<LibraryTag | null>(null);
-  const [name, setName] = useState('');
-  const [deleting, setDeleting] = useState<LibraryTag | null>(null);
+  const [action, setAction] = useState<TagAction | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [discard, setDiscard] = useState(false);
-  const dirty = !!editing && name !== editing.name;
-  async function run(action: () => Promise<void>) {
+  const formId = useId();
+  const renameInput = useRef<HTMLInputElement>(null);
+  const editing = action?.kind === 'rename' ? action : null;
+  const editingId = editing?.tag.id;
+  const dirty = !!editing && editing.name !== editing.tag.name;
+  const canRename = dirty && !!editing?.name.trim() && !busy && !locked;
+  const tagCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const game of games)
+      for (const tag of game.tags) counts.set(tag.id, (counts.get(tag.id) ?? 0) + 1);
+    return counts;
+  }, [games]);
+  const affected = action ? (tagCounts.get(action.tag.id) ?? 0) : 0;
+
+  useEffect(() => {
+    renameInput.current?.focus();
+    renameInput.current?.select();
+  }, [editingId]);
+
+  function dismissAction() {
+    setAction(null);
+    setError('');
+    setDiscard(false);
+  }
+  async function run(mutate: () => Promise<void>) {
     if (busy || locked) return false;
     setBusy(true);
     setError('');
     try {
-      await action();
+      await mutate();
       await onChanged();
-      setEditing(null);
-      setDeleting(null);
+      dismissAction();
       return true;
     } catch (reason) {
       setError(String(reason));
@@ -298,99 +321,121 @@ export function TagManager({
     }
   }
   const rename = () =>
-    editing ? run(() => api.renameTag(editing.id, name)) : Promise.resolve(true);
+    editing ? run(() => api.renameTag(editing.tag.id, editing.name)) : Promise.resolve(true);
   useWindowCloseGuard({ dirty, busy, save: rename });
   return (
-    <Modal
-      title="管理标签"
-      variant="confirm"
-      onClose={() => {
-        if (!busy) {
-          if (dirty) setDiscard(true);
-          else onClose();
-        }
-      }}
-    >
-      <p className="muted">重命名会同步所有关联游戏；删除只移除标签及关联标记。</p>
-      {error && <p role="alert">{error}</p>}
-      <div className="tag-manager-list">
-        {tags.map((tag) => (
-          <div className="tag-manager-row" key={tag.id}>
-            <span className="tag-manager-name" title={tag.name}>
-              {tag.name}
-            </span>
-            <span className="muted">
-              {games.filter((game) => game.tags.some((value) => value.id === tag.id)).length} 个游戏
-            </span>
-            <button
-              type="button"
-              disabled={busy || locked || !!editing || !!deleting}
-              aria-label={`重命名标签 ${tag.name}`}
-              onClick={() => {
-                setEditing(tag);
-                setName(tag.name);
+    <>
+      <Modal
+        title="管理标签"
+        variant="confirm"
+        className="modal-tag-manager"
+        onClose={() => {
+          if (!action) onClose();
+        }}
+      >
+        {tags.length ? (
+          <ul className="tag-manager-list" aria-label="游戏库标签">
+            {tags.map((tag) => (
+              <li className="tag-manager-row" key={tag.id}>
+                <span className="tag-manager-icon">
+                  <Icon name="tag" size={16} />
+                </span>
+                <div className="tag-manager-info">
+                  <strong title={tag.name}>{tag.name}</strong>
+                  <span>{tagCounts.get(tag.id) ?? 0} 个游戏</span>
+                </div>
+                <div className="tag-manager-actions">
+                  <button
+                    type="button"
+                    disabled={locked}
+                    aria-label={`重命名标签 ${tag.name}`}
+                    onClick={() => setAction({ kind: 'rename', tag, name: tag.name })}
+                  >
+                    重命名
+                  </button>
+                  <button
+                    type="button"
+                    className="danger"
+                    disabled={locked}
+                    aria-label={`删除标签 ${tag.name}`}
+                    onClick={() => setAction({ kind: 'delete', tag })}
+                  >
+                    删除
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="empty">
+            <h3>暂无标签</h3>
+            <p>可在游戏详情中添加标签。</p>
+          </div>
+        )}
+      </Modal>
+      {action && (
+        <Modal
+          title={editing ? '重命名标签' : '删除标签？'}
+          variant="confirm"
+          className="modal-tag-action"
+          onClose={() => {
+            if (busy) return;
+            if (dirty) setDiscard(true);
+            else dismissAction();
+          }}
+          footer={
+            <div className="confirmation-actions">
+              <button type="button" disabled={busy} onClick={dismissAction}>
+                取消
+              </button>
+              {editing ? (
+                <button type="submit" form={formId} className="primary" disabled={!canRename}>
+                  保存名称
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="danger danger-solid"
+                  disabled={busy || locked}
+                  onClick={() => void run(() => api.deleteTag(action.tag.id))}
+                >
+                  确认删除标签
+                </button>
+              )}
+            </div>
+          }
+        >
+          {editing ? (
+            <form
+              id={formId}
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (canRename) void rename();
               }}
             >
-              重命名
-            </button>
-            <button
-              type="button"
-              className="danger-text"
-              disabled={busy || locked || !!editing || !!deleting}
-              aria-label={`删除标签 ${tag.name}`}
-              onClick={() => setDeleting(tag)}
-            >
-              删除
-            </button>
-          </div>
-        ))}
-        {!tags.length && <p className="muted">暂无标签，可在游戏详情中添加。</p>}
-      </div>
-      {editing && (
-        <form
-          className="tag-manager-edit"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void rename();
-          }}
-        >
-          <label>
-            标签名称
-            <input
-              autoFocus
-              required
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              disabled={busy || locked}
-            />
-          </label>
-          <div className="header-actions">
-            <button type="button" disabled={busy} onClick={() => setEditing(null)}>
-              取消
-            </button>
-            <button type="submit" className="primary" disabled={!dirty || busy || locked}>
-              保存名称
-            </button>
-          </div>
-        </form>
-      )}
-      {deleting && (
-        <div className="tag-manager-edit" role="group" aria-label="确认删除标签">
-          <p>删除「{deleting.name}」及所有游戏上的此标记？</p>
-          <div className="header-actions">
-            <button type="button" disabled={busy} onClick={() => setDeleting(null)}>
-              取消
-            </button>
-            <button
-              type="button"
-              className="danger"
-              disabled={busy || locked}
-              onClick={() => void run(() => api.deleteTag(deleting.id))}
-            >
-              确认删除标签
-            </button>
-          </div>
-        </div>
+              <label>
+                标签名称
+                <input
+                  ref={renameInput}
+                  value={editing.name}
+                  onChange={(event) => setAction({ ...editing, name: event.target.value })}
+                  disabled={busy || locked}
+                />
+              </label>
+              {affected > 0 && <p className="muted">新名称会同步到 {affected} 个关联游戏。</p>}
+            </form>
+          ) : (
+            <p>
+              将删除标签「<strong>{action.tag.name}</strong>」
+              {affected > 0 && `，并从 ${affected} 个游戏移除此标记`}。
+            </p>
+          )}
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+        </Modal>
       )}
       {discard && (
         <Modal
@@ -398,19 +443,19 @@ export function TagManager({
           variant="confirm"
           onClose={() => setDiscard(false)}
           footer={
-            <>
+            <div className="confirmation-actions">
               <button type="button" onClick={() => setDiscard(false)}>
                 继续编辑
               </button>
-              <button type="button" onClick={onClose}>
+              <button type="button" className="danger" onClick={dismissAction}>
                 放弃修改
               </button>
-            </>
+            </div>
           }
         >
           <p>尚未保存的名称修改将被放弃。</p>
         </Modal>
       )}
-    </Modal>
+    </>
   );
 }

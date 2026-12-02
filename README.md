@@ -31,9 +31,9 @@
 | 处理重复文件和路径变更 | 查看重复推荐、回收随包 MTool、重命名游戏目录或批量迁移库路径                                          |
 | 定位和编辑存档         | 查找本地或 AppData 存档，按名称、路径或值搜索受支持的字段                                             |
 
-> **1.6.11 · 导入恢复与维护精简**
+> **1.6.12 · 游戏库标签与文档整理**
 >
-> 连续添加文件夹时复用已完成的目录分析。导入记录按实际更新顺序判断哪些版本可以回退，即使版本号相同也能区分。[完整变更](CHANGELOG.md)
+> 游戏库标签和游玩状态采用相同尺寸，标签用浅紫色区分。项目文档集中展示已交付能力。[完整变更](CHANGELOG.md)
 
 ## 开始使用
 
@@ -50,7 +50,7 @@ butter-manager/
 └── data/                 # 游戏库、设置、恢复记录与 WebView2 用户资料
 ```
 
-**升级时关闭管理器，只替换 EXE，保留完整的 `data/`。** 1.6.11 沿用 schema 15，从 1.5.0–1.6.10 升级无需迁移。「设置 → 关于应用」显示版本和构建提交。[旧版升级与数据目录](docs/portable.md)
+**升级时关闭管理器，只替换 EXE，保留完整的 `data/`。** 1.6.12 沿用 schema 15，从 1.5.0–1.6.11 升级无需迁移。「设置 → 关于应用」显示版本和构建提交。[旧版升级与数据目录](docs/portable.md)
 
 迁移时先完成或撤回文件任务，再关闭程序并复制程序和游戏目录。游戏路径有变化时，在「设置 → 高级维护」预览并确认新旧根目录的映射。[便携迁移步骤](docs/portable.md)
 
@@ -94,7 +94,7 @@ butter-manager/
 | 游戏整理         | [收藏、标签与批量操作](docs/library-organization.md) · [游戏库查重](docs/library-duplicates.md) · [随包 MTool 清理](docs/import-mtool-cleanup.md)          |
 | 存档支持         | [存档编辑器](docs/save-editor-lite.md) · [存档识别](docs/save-detection.md)                                                                                |
 | 开发与交付       | [云端开发](docs/cloud-development.md) · [贡献与测试](CONTRIBUTING.md)                                                                                      |
-| 版本与验收进度   | [更新记录](CHANGELOG.md) · [路线图](docs/roadmap.md) · [验证记录](docs/validation.md)                                                                      |
+| 版本与功能       | [更新记录](CHANGELOG.md) · [已交付功能](docs/roadmap.md) · [验证记录](docs/validation.md)                                                                  |
 
 ## 开发
 

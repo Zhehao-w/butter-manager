@@ -59,13 +59,17 @@ jobs:
           toolchain: '1.99.0'
           components: clippy, rustfmt
 
+      - name: Fingerprint dependencies
+        id: dependencies
+        run: node scripts/Cache-Fingerprints.mjs >> "$GITHUB_OUTPUT"
+
       - name: Restore frontend downloads
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: |
             .tools/pnpm-store
             .tools/pnpm-cache
-          key: ${{ runner.os }}-${{ runner.arch }}-pnpm-${{ hashFiles('.node-version', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-pnpm-${{ hashFiles('.node-version', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-deps-${{ steps.dependencies.outputs.frontend }}
 
       - name: Identify checkout and runner image
         id: image
@@ -84,9 +88,9 @@ jobs:
             .tools/cargo-cache/git
             src-tauri/target
           # One complete cache per dependency set, rather than ~800 MB per commit.
-          key: ${{ steps.image.outputs.cache-prefix }}-complete-${{ hashFiles('src-tauri/Cargo.toml', 'src-tauri/Cargo.lock') }}
+          key: ${{ steps.image.outputs.cache-prefix }}-complete-deps-${{ steps.dependencies.outputs.rust }}
           restore-keys: |
-            ${{ steps.image.outputs.cache-prefix }}-partial-${{ hashFiles('src-tauri/Cargo.toml', 'src-tauri/Cargo.lock') }}
+            ${{ steps.image.outputs.cache-prefix }}-partial-deps-${{ steps.dependencies.outputs.rust }}
             ${{ steps.image.outputs.cache-prefix }}-complete-
             ${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.version }}-rust-${{ hashFiles('rust-toolchain.toml', 'src-tauri/Cargo.toml', 'src-tauri/Cargo.lock') }}-
 
@@ -114,7 +118,7 @@ jobs:
             .tools/cargo-cache/registry
             .tools/cargo-cache/git
             src-tauri/target
-          key: ${{ steps.image.outputs.cache-prefix }}-partial-${{ hashFiles('src-tauri/Cargo.toml', 'src-tauri/Cargo.lock') }}
+          key: ${{ steps.image.outputs.cache-prefix }}-partial-deps-${{ steps.dependencies.outputs.rust }}
 
   windows:
     runs-on: windows-2025-vs2026
@@ -151,13 +155,17 @@ jobs:
           toolchain: '1.99.0'
           components: clippy, rustfmt
 
+      - name: Fingerprint dependencies
+        id: dependencies
+        run: node scripts/Cache-Fingerprints.mjs >> $env:GITHUB_OUTPUT
+
       - name: Restore frontend downloads
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: |
             .tools/pnpm-store
             .tools/pnpm-cache
-          key: ${{ runner.os }}-${{ runner.arch }}-pnpm-${{ hashFiles('.node-version', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-pnpm-${{ hashFiles('.node-version', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-deps-${{ steps.dependencies.outputs.frontend }}
 
       - name: Identify checkout and runner image
         id: image
@@ -178,9 +186,9 @@ jobs:
             .tools/cargo-cache/git
             src-tauri/target
           # One complete cache per dependency set, rather than ~800 MB per commit.
-          key: ${{ steps.image.outputs.cache-prefix }}-complete-${{ hashFiles('src-tauri/Cargo.toml', 'src-tauri/Cargo.lock') }}
+          key: ${{ steps.image.outputs.cache-prefix }}-complete-deps-${{ steps.dependencies.outputs.rust }}
           restore-keys: |
-            ${{ steps.image.outputs.cache-prefix }}-partial-${{ hashFiles('src-tauri/Cargo.toml', 'src-tauri/Cargo.lock') }}
+            ${{ steps.image.outputs.cache-prefix }}-partial-deps-${{ steps.dependencies.outputs.rust }}
             ${{ steps.image.outputs.cache-prefix }}-complete-
             ${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.version }}-rust-${{ hashFiles('rust-toolchain.toml', 'src-tauri/Cargo.toml', 'src-tauri/Cargo.lock') }}-
 
@@ -269,7 +277,7 @@ jobs:
             .tools/cargo-cache/registry
             .tools/cargo-cache/git
             src-tauri/target
-          key: ${{ steps.image.outputs.cache-prefix }}-partial-${{ hashFiles('src-tauri/Cargo.toml', 'src-tauri/Cargo.lock') }}
+          key: ${{ steps.image.outputs.cache-prefix }}-partial-deps-${{ steps.dependencies.outputs.rust }}
 
   publish:
     needs: [linux, windows]

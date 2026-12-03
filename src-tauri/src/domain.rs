@@ -295,6 +295,8 @@ pub struct ScanCandidate {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub save_hints: Vec<crate::save_discovery::SaveHint>,
     pub install_path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub import_source_id: Option<String>,
     #[serde(default)]
     pub directory_modified_ms: Option<u128>,
     pub suggested_title: String,

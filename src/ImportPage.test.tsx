@@ -1569,6 +1569,43 @@ describe('batch import flow', () => {
       (screen.getByRole('checkbox', { name: '选择 Kept Edit' }) as HTMLInputElement).checked,
     ).toBe(false);
   });
+  it('requires a new association decision when a source folder was replaced', async () => {
+    const existing = makeGame();
+    const original = { ...candidate, import_source_id: 'original' };
+    const suggestions = {
+      [candidate.install_path]: [
+        {
+          id: existing.id,
+          title: existing.display_title,
+          version: existing.current_version,
+          path: existing.install_path,
+          reason: '名称匹配',
+          score: 100,
+        },
+      ],
+    };
+    vi.mocked(api.job).mockResolvedValue({ ...page, changes: [original] });
+    vi.mocked(api.importMatches).mockResolvedValue(suggestions);
+    renderNewImport({ games: [existing] });
+    await screen.findByText(/关联已有游戏：/);
+    await waitForEnabledButton('添加文件夹');
+    vi.mocked(api.importAnalyze).mockResolvedValue('analysis-again');
+    vi.mocked(api.job).mockResolvedValue({
+      ...page,
+      id: 'analysis-again',
+      changes: [{ ...original, import_source_id: 'replacement' }],
+    });
+    fireEvent.click(screen.getByRole('button', { name: '添加文件夹' }));
+    await screen.findByText('待确认关联');
+    await expandSettings('游戏关联');
+    expect(screen.getByText('来源目录已更换，请重新确认游戏关联。')).toBeTruthy();
+    await waitForEnabledButton('改为新游戏');
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: '预览导入与更新（1）' }).disabled,
+    ).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '改为新游戏' }));
+    await waitForEnabledButton('预览导入与更新（1）');
+  });
   it('opens review directly and restores selected edits when returning to the draft', async () => {
     vi.mocked(api.discardImportPlan).mockResolvedValue(undefined);
     const options = props();

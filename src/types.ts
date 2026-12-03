@@ -201,6 +201,7 @@ export interface SaveWatchReport {
   partial: boolean;
 }
 export interface ScanCandidate {
+  import_source_id?: string;
   save_hints?: SaveHint[];
   recommended_launch?: LaunchConfiguration | null;
   bundled_mtool?: MtoolBundle[];
@@ -350,6 +351,7 @@ export interface ImportMemory {
   confirmed_at: string;
 }
 export interface ImportItem {
+  import_source_id?: string;
   mtool_cleanup?: {
     bundles: MtoolBundle[];
     targets: {

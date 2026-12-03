@@ -472,6 +472,7 @@ impl ImportStore {
         index: usize,
         job: &Job,
         database: &Arc<Mutex<Database>>,
+        check_idle: &impl Fn(&Game) -> Result<()>,
     ) -> Result<()> {
         if !plan.items[index].cleanup_pending() {
             return Ok(());
@@ -485,6 +486,7 @@ impl ImportStore {
             let db = database.lock().unwrap();
             let item = &plan.items[index];
             let game = db.game(&item.game_id)?;
+            check_idle(&game)?;
             if paths::path_key(Path::new(&game.install_path))? != paths::path_key(&root)? {
                 return Err(invalid("游戏目录已改变，保留工具"));
             }
@@ -735,11 +737,18 @@ mod tests {
             job.id.clone()
         }
         fn apply(&self, id: &str) -> Result<Vec<String>> {
+            self.apply_checking(id, |_| Ok(()))
+        }
+        fn apply_checking(
+            &self,
+            id: &str,
+            check_idle: impl Fn(&Game) -> Result<()>,
+        ) -> Result<Vec<String>> {
             let job = self
                 .tasks
                 .begin("import_apply", paths::path_text(&self.root)?)
                 .unwrap();
-            let result = self.store.apply(id, &job, &self.db);
+            let result = self.store.apply(id, &job, &self.db, check_idle);
             job.finish(
                 result
                     .as_ref()
@@ -947,16 +956,24 @@ mod tests {
             .iter()
             .all(|t| t.error.is_some()));
         let mut batch = f.store.get(&id).unwrap();
-        batch.items[0].selection.existing_id = Some("retry".into());
         let mut unrelated = batch.items[0].clone();
-        unrelated.mtool_cleanup = None;
-        unrelated.selection.existing_id = Some("already-removed".into());
+        unrelated.game_id = "already-removed".into();
+        unrelated.selection.existing_id = Some(unrelated.game_id.clone());
         batch.items.insert(0, unrelated);
-        assert_eq!(
-            batch.affected_update_games(false).collect::<Vec<_>>(),
-            ["retry"]
-        );
-        assert_eq!(batch.affected_update_games(true).count(), 0);
+        assert_eq!(batch.affected_update_games().count(), 0);
+        f.store.save(&batch).unwrap();
+        f.apply_checking(&id, |game| {
+            assert_eq!(game.id, ids[0]);
+            Err(invalid("测试夹具：游戏运行中"))
+        })
+        .unwrap();
+        assert!(f.root.join("Game v2/辅助工具").exists());
+        let batch = f.store.get(&id).unwrap();
+        assert!(batch.items[1].mtool_cleanup.as_ref().unwrap().targets[0]
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("游戏运行中"));
         f.apply(&id).unwrap();
         assert!(!f.root.join("Game v2/辅助工具").exists());
     }

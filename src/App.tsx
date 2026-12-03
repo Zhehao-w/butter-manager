@@ -248,6 +248,7 @@ export default function App() {
   const [importBusy, setImportBusy] = useState(false);
   const [duplicateBusy, setDuplicateBusy] = useState(false);
   const [importRecoveryIssues, setImportRecoveryIssues] = useState<ImportRecoveryIssue[]>([]);
+  const [renameRecovery, setRenameRecovery] = useState<string | null>(null);
   const [layout, setLayout] = useLibraryLayout();
   function openSettings(section: SettingsSection) {
     setSettingsSection(section);
@@ -559,6 +560,14 @@ export default function App() {
       .importRecoveryIssues()
       .then((issues) => {
         if (!stale) setImportRecoveryIssues(issues);
+      })
+      .catch((reason) => {
+        if (!stale) setError(String(reason));
+      });
+    void api
+      .renameRecoveryStatus()
+      .then((message) => {
+        if (!stale) setRenameRecovery(message);
       })
       .catch((reason) => {
         if (!stale) setError(String(reason));
@@ -1077,6 +1086,25 @@ export default function App() {
       </aside>
       <div className={`workspace${importOpen && !settingsOpen ? ' import-workspace' : ''}`}>
         {!desktop && <div className="notice">浏览器预览。扫描、选择文件与启动需使用桌面程序。</div>}
+        {renameRecovery && (
+          <section className="import-recovery-notice header-actions" aria-label="目录改名恢复">
+            <span role="status">{renameRecovery}</span>
+            <button
+              type="button"
+              disabled={taskActive || organizationBusy || launchRequests.current.size > 0}
+              onClick={() =>
+                void organizationAction(async () => {
+                  const saved = await api.retryDirectoryRename();
+                  if (saved) acceptRelocated(saved);
+                  setRenameRecovery(null);
+                  setToast('目录改名已恢复。');
+                })
+              }
+            >
+              重试恢复
+            </button>
+          </section>
+        )}
         {notice && <NotificationToast key={notice.id} notice={notice} onDismiss={dismiss} />}
         {taskJob.page && processing && taskJob.page.kind !== 'paths' && (
           <TaskProgress

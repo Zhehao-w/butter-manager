@@ -50,13 +50,10 @@ pub(crate) fn direct_command(game: &Game) -> Result<Command> {
     Ok(command)
 }
 
-pub fn launch(game: &Game, settings: &Settings) -> Result<()> {
-    launch_observed(game, settings, None)
-}
 fn launch_observed(
     game: &Game,
     settings: &Settings,
-    running: Option<&crate::runtime::RunningGames>,
+    running: &crate::runtime::RunningGames,
 ) -> Result<()> {
     if !cfg!(windows) {
         return Err(Error::Validation("游戏启动仅支持 Windows".into()));
@@ -71,9 +68,7 @@ fn launch_observed(
                 .is_some_and(|s| s.eq_ignore_ascii_case("exe"))
             {
                 let child = direct_command(game)?.spawn()?;
-                if let Some(running) = running {
-                    running.observe(&game.id, crate::runtime::ProcessLease::from_child(child)?)?;
-                }
+                running.observe(&game.id, crate::runtime::ProcessLease::from_child(child)?)?;
             } else if file
                 .extension()
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("bat"))
@@ -93,18 +88,14 @@ fn launch_observed(
                     ));
                 }
                 if let Some(process) = crate::association::open_file_tracked(&file, &working)? {
-                    if let Some(running) = running {
-                        running.observe(&game.id, process)?;
-                    }
+                    running.observe(&game.id, process)?;
                 }
             }
             Ok(())
         }
         "EXTERNAL_PLAYER" => {
             let child = crate::external_player::command(game)?.spawn()?;
-            if let Some(running) = running {
-                running.observe(&game.id, crate::runtime::ProcessLease::from_child(child)?)?;
-            }
+            running.observe(&game.id, crate::runtime::ProcessLease::from_child(child)?)?;
             Ok(())
         }
         "MTOOL" => {
@@ -127,24 +118,27 @@ fn launch_observed(
 fn spawn_game_tree(
     id: &str,
     command: &mut Command,
-    running: Option<&crate::runtime::RunningGames>,
+    running: &crate::runtime::RunningGames,
     flags: u32,
 ) -> Result<std::process::Child> {
     #[cfg(windows)]
-    if let Some(running) = running {
+    {
         let (child, lease) = crate::runtime::ProcessLease::spawn_tree(command, flags)?;
         running.observe(id, lease)?;
-        return Ok(child);
+        Ok(child)
     }
-    let _ = (id, running, flags);
-    Ok(command.spawn()?)
+    #[cfg(not(windows))]
+    {
+        let _ = (id, command, running, flags);
+        Err(Error::Validation("游戏启动仅支持 Windows".into()))
+    }
 }
 
 fn launch_mtool(
     id: &str,
     injector: &mut Command,
     runtime: &mut Command,
-    running: Option<&crate::runtime::RunningGames>,
+    running: &crate::runtime::RunningGames,
     strategy: crate::domain::MToolStrategy,
 ) -> Result<std::process::Child> {
     let label = if strategy == crate::domain::MToolStrategy::Bakin {
@@ -186,21 +180,13 @@ fn mtool_commands(game: &Game, settings: &Settings) -> Result<(Command, Command)
 }
 
 /// Launch first, then persist the successful request without holding a database lock during launch.
-pub fn launch_tracked<T>(
-    game: &Game,
-    settings: &Settings,
-    record: impl FnOnce() -> Result<T>,
-) -> Result<T> {
-    launch(game, settings)?;
-    record().map_err(|e| Error::Validation(format!("启动请求已发送，但运行记录保存失败：{e}")))
-}
 pub fn launch_with_runtime<T>(
     game: &Game,
     settings: &Settings,
     running: &crate::runtime::RunningGames,
     record: impl FnOnce() -> Result<T>,
 ) -> Result<T> {
-    launch_observed(game, settings, Some(running))?;
+    launch_observed(game, settings, running)?;
     record().map_err(|e| Error::Validation(format!("启动请求已发送，但运行记录保存失败：{e}")))
 }
 
@@ -588,7 +574,7 @@ mod tests {
                 &game.id,
                 &mut injector,
                 &mut runtime,
-                Some(&running),
+                &running,
                 game.mtool_strategy,
             );
             assert_eq!(result.is_err(), mode.ends_with("failure"), "{mode}");
@@ -969,7 +955,13 @@ mod tests {
                 launch_arguments: Some("-dx11".into()),
             },
         );
-        assert!(launch_tracked(&game, &db.settings().unwrap(), || db.record_launch(&id)).is_err());
+        assert!(launch_with_runtime(
+            &game,
+            &db.settings().unwrap(),
+            &crate::runtime::RunningGames::default(),
+            || db.record_launch(&id)
+        )
+        .is_err());
         assert!(db.game(&id).unwrap().last_launched_at.is_none());
         assert!(db.launch_history(&id).unwrap().is_empty());
     }

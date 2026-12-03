@@ -191,6 +191,7 @@ pub fn pending_candidate(path: &Path) -> Result<ScanCandidate> {
         recommended_launch: None,
         save_hints: vec![],
         install_path: path_text(path)?,
+        import_source_id: None,
         directory_modified_ms: fs::symlink_metadata(path)
             .ok()
             .and_then(|metadata| metadata.modified().ok())

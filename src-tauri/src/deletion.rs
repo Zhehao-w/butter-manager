@@ -173,6 +173,7 @@ fn protected(
     games: &[Game],
     id: &str,
 ) -> Result<()> {
+    crate::maintenance::check_rename_paths(data, &[path])?;
     if path.parent().is_none() {
         return Err(fail("不能删除磁盘根目录"));
     }

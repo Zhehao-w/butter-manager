@@ -188,10 +188,11 @@ pub struct Change {
 }
 
 fn discover(game: &Game) -> Result<(Catalog, Vec<(Slot, PathBuf)>)> {
-    discover_with(game, |_| ())
+    discover_with(game, None, |_| ())
 }
 fn discover_with(
     game: &Game,
+    requested_id: Option<&str>,
     before_file: impl Fn(&Path),
 ) -> Result<(Catalog, Vec<(Slot, PathBuf)>)> {
     let renpy = game.engine == "Ren'Py";
@@ -225,7 +226,7 @@ fn discover_with(
     let mut detected_locations = Vec::new();
     let mut seen = HashSet::new();
     let mut visited = HashSet::new();
-    for location in locations {
+    'locations: for location in locations {
         let root = match crate::deletion::resolve_save(game, &location) {
             Ok(path) => path,
             Err(error) => {
@@ -307,7 +308,9 @@ fn discover_with(
             }
         }
         for (path, directory, nested) in expanded {
-            before_file(&path);
+            if requested_id.is_none() {
+                before_file(&path);
+            }
             let Some(info) = transient(fs::symlink_metadata(&path))? else {
                 continue;
             };
@@ -353,6 +356,15 @@ fn discover_with(
             {
                 return Err(invalid("存档路径已改变或越出关联目录"));
             }
+            let path_key = crate::paths::path_key(&path)?;
+            let slot_id = || format!("{:x}", Sha256::digest(format!("{}\0{path_key}", game.id)));
+            let matched_id = requested_id.map(|_| slot_id());
+            if requested_id != matched_id.as_deref() {
+                continue;
+            }
+            if requested_id.is_some() {
+                before_file(&path);
+            }
             let format = if !nested && godot::probe(&path, info.len()).unwrap_or(false) {
                 godot::FORMAT
             } else if format == "RenPy" {
@@ -377,17 +389,14 @@ fn discover_with(
             } else {
                 continue;
             };
-            if !seen.insert(crate::paths::path_key(&path)?) {
+            let id = matched_id.unwrap_or_else(slot_id);
+            if !seen.insert(path_key) {
                 continue;
             }
             if entries.len() >= 1024 {
                 warnings.push("最多显示 1024 个存档，请缩小关联的存档目录范围".into());
                 break;
             }
-            let id = format!(
-                "{:x}",
-                Sha256::digest(format!("{}\0{}", game.id, crate::paths::path_key(&path)?))
-            );
             let modified = info
                 .modified()?
                 .duration_since(std::time::UNIX_EPOCH)
@@ -403,6 +412,9 @@ fn discover_with(
                 },
                 path,
             ));
+            if requested_id.is_some() {
+                break 'locations;
+            }
         }
     }
     entries.sort_by(|a, b| {
@@ -429,10 +441,10 @@ pub fn list(game: &Game) -> Result<Catalog> {
     Ok(discover(game)?.0)
 }
 fn resolve(game: &Game, id: &str) -> Result<(Slot, PathBuf)> {
-    discover(game)?
+    discover_with(game, Some(id), |_| ())?
         .1
         .into_iter()
-        .find(|(slot, _)| slot.id == id)
+        .next()
         .ok_or_else(|| invalid("存档不属于此游戏，或已被移动；请刷新列表"))
 }
 fn revision(path: &Path, data: &[u8]) -> Result<String> {

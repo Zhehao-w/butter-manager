@@ -57,6 +57,13 @@ pub fn preview(
     }
     let source = Path::new(&candidate.install_path);
     let source_identity = importer::identity(source)?;
+    if candidate
+        .import_source_id
+        .as_ref()
+        .is_some_and(|id| id != &source_identity)
+    {
+        return Err(invalid("导入来源目录已变化，请重新添加并确认关联"));
+    }
     let source_key = std::path::PathBuf::from(paths::path_key(&dunce::canonicalize(source)?)?);
     for root in [&settings.game_root, &settings.mtool_root] {
         if !root.is_empty() {

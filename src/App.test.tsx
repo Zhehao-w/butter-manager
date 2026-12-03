@@ -321,9 +321,16 @@ describe('library organization', () => {
     expect(document.activeElement).toBe(nameInput);
     expect(nameInput.selectionEnd).toBe('汉化'.length);
     fireEvent.change(nameInput, { target: { value: '剧情向' } });
+    vi.mocked(api.libraryTags).mockRejectedValueOnce(new Error('读取标签失败'));
     fireEvent.click(within(renameDialog).getByRole('button', { name: '保存名称' }));
     await waitFor(() => expect(api.renameTag).toHaveBeenCalledWith('tag', '剧情向'));
+    expect((await within(manager).findByRole('alert')).textContent).toContain(
+      '修改已保存，标签列表刷新失败',
+    );
+    expect(screen.queryByRole('dialog', { name: '重命名标签' })).toBeNull();
+    fireEvent.click(within(manager).getByRole('button', { name: '重试刷新' }));
     const remove = await within(manager).findByRole('button', { name: '删除标签 剧情向' });
+    expect(api.renameTag).toHaveBeenCalledTimes(1);
     await waitFor(() => expect((remove as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(remove);
     const deleteDialog = screen.getByRole('dialog', { name: '删除标签？' });

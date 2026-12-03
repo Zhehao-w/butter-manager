@@ -279,6 +279,7 @@ export function TagManager({
   const [action, setAction] = useState<TagAction | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [refreshError, setRefreshError] = useState('');
   const [discard, setDiscard] = useState(false);
   const formId = useId();
   const renameInput = useRef<HTMLInputElement>(null);
@@ -310,12 +311,23 @@ export function TagManager({
     setError('');
     try {
       await mutate();
-      await onChanged();
       dismissAction();
+      await refreshTags();
       return true;
     } catch (reason) {
       setError(String(reason));
       return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function refreshTags() {
+    setBusy(true);
+    setRefreshError('');
+    try {
+      await onChanged();
+    } catch (reason) {
+      setRefreshError(`修改已保存，标签列表刷新失败：${String(reason)}`);
     } finally {
       setBusy(false);
     }
@@ -330,9 +342,17 @@ export function TagManager({
         variant="confirm"
         className="modal-tag-manager"
         onClose={() => {
-          if (!action) onClose();
+          if (!action && !busy) onClose();
         }}
       >
+        {refreshError && (
+          <div className="error" role="alert">
+            <p>{refreshError}</p>
+            <button type="button" disabled={busy} onClick={() => void refreshTags()}>
+              重试刷新
+            </button>
+          </div>
+        )}
         {tags.length ? (
           <ul className="tag-manager-list" aria-label="游戏库标签">
             {tags.map((tag) => (
@@ -347,7 +367,7 @@ export function TagManager({
                 <div className="tag-manager-actions">
                   <button
                     type="button"
-                    disabled={locked}
+                    disabled={locked || busy || !!refreshError}
                     aria-label={`重命名标签 ${tag.name}`}
                     onClick={() => setAction({ kind: 'rename', tag, name: tag.name })}
                   >
@@ -356,7 +376,7 @@ export function TagManager({
                   <button
                     type="button"
                     className="danger"
-                    disabled={locked}
+                    disabled={locked || busy || !!refreshError}
                     aria-label={`删除标签 ${tag.name}`}
                     onClick={() => setAction({ kind: 'delete', tag })}
                   >

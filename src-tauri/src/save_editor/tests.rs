@@ -133,6 +133,14 @@ fn godot_store_var_roundtrips_native_single_and_multi_record_fixtures() {
 
     let slot = slot("world.save");
     assert_eq!(slot.format, godot::FORMAT);
+    let probed = std::cell::Cell::new(0);
+    let (_, selected) = discover_with(&game, Some(&slot.id), |path| {
+        assert_eq!(path.file_name().unwrap(), "world.save");
+        probed.set(probed.get() + 1);
+    })
+    .unwrap();
+    assert_eq!(probed.get(), 1);
+    assert_eq!(selected[0].0.id, slot.id);
     let before = read(&game, &slot.id).unwrap();
     let at = |path: &str| {
         before
@@ -1568,7 +1576,7 @@ fn discovery_skips_disappearing_files_but_propagates_access_errors() {
     for name in ["file1.rpgsave", "file2.rpgsave"] {
         fs::write(dir.path().join("save").join(name), b"fixture").unwrap();
     }
-    let (catalog, _) = discover_with(&game, |path| {
+    let (catalog, _) = discover_with(&game, None, |path| {
         if path.file_name().unwrap() == "file1.rpgsave" {
             fs::remove_file(path).unwrap();
         }

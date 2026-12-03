@@ -95,6 +95,7 @@ async fn apply_library_relocation(
     let tasks = state.tasks.clone();
     let imports = state.imports.clone();
     let running = state.running.clone();
+    let data = state.data.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let count = activity.lock().map_err(|_| "操作锁不可用")?;
         imports.ensure_recovery_clear().map_err(|e| e.to_string())?;
@@ -118,6 +119,11 @@ async fn apply_library_relocation(
             })
             .flatten()
             .collect::<Vec<_>>();
+        crate::maintenance::check_rename_paths(
+            &data,
+            &paths.iter().map(|p| p.as_path()).collect::<Vec<_>>(),
+        )
+        .map_err(|e| e.to_string())?;
         for game in plan
             .games
             .iter()
@@ -381,18 +387,22 @@ fn start_import_analysis(
         return Err("请选择 1–5000 个游戏目录".into());
     }
     let settings = with_db(&state, |db| db.settings())?;
-    let cached = previous.map_or_else(Vec::new, |previous| {
-        let job = state.tasks.get(&previous.scan_id).ok();
-        importer::reuse_analysis(&mut sources, job.as_deref(), previous.sources)
-    });
+    let previous =
+        previous.map(|previous| (state.tasks.get(&previous.scan_id).ok(), previous.sources));
     let job = state
         .tasks
         .begin("import_analysis", String::new())
         .map_err(|e| e.to_string())?;
     let id = job.id.clone();
-    job.retain_candidates(cached);
     tauri::async_runtime::spawn_blocking(move || {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            if let Some((previous, retained)) = previous {
+                job.retain_candidates(importer::reuse_analysis(
+                    &mut sources,
+                    previous.as_deref(),
+                    retained,
+                ));
+            }
             importer::analyze(&job, &sources, settings.scan_workers)
         }));
         job.finish(match result {
@@ -464,6 +474,9 @@ async fn preview_import_duplicate(
         return Err("请先结束导入分析".into());
     }
     let candidate = scan.candidate(&source).ok_or("来源不属于当前分析结果")?;
+    if candidate.import_source_id.is_none() {
+        return Err("请重新分析此导入目录".into());
+    }
     let (game, games, settings) = with_db(&state, |db| {
         Ok((db.game(&existing_id)?, db.games()?, db.settings()?))
     })?;
@@ -557,8 +570,11 @@ fn start_import_plan(
     let candidates = selections
         .iter()
         .map(|s| {
-            scan.candidate(&s.source)
-                .ok_or_else(|| "来源不属于当前分析结果".into())
+            let candidate = scan.candidate(&s.source).ok_or("来源不属于当前分析结果")?;
+            if candidate.import_source_id.is_none() {
+                return Err("导入来源未完成分析，请重新添加目录".into());
+            }
+            Ok(candidate)
         })
         .collect::<CommandResult<Vec<_>>>()?;
     let (settings, games, memories) = with_db(&state, |db| {
@@ -620,14 +636,16 @@ fn start_import_apply(
     let running = state.running.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            for game_id in plan.affected_update_games(withdraw) {
+            for game_id in plan.affected_update_games() {
                 let game = database.lock().unwrap().game(game_id)?;
                 running.ensure_tracked_idle(&game)?;
             }
             if withdraw {
                 imports.withdraw(&plan_id, &job, &database).map(|_| vec![])
             } else {
-                imports.apply(&plan_id, &job, &database)
+                imports.apply(&plan_id, &job, &database, |game| {
+                    running.ensure_tracked_idle(game)
+                })
             }
         }));
         job.finish(match result {
@@ -846,7 +864,11 @@ fn remove_game(state: State<'_, AppState>, id: String, confirmation: String) -> 
     if state.imports.has_pending_files() {
         return Err("请先在导入页继续或撤回未完成的文件操作".into());
     }
-    let removed = with_db(&state, |db| db.remove_game(&id))?;
+    let removed = with_db(&state, |db| {
+        let game = db.game(&id)?;
+        crate::maintenance::check_rename_paths(&state.data, &[Path::new(&game.install_path)])?;
+        db.remove_game(&id)
+    })?;
     state.tasks.update_registration(&removed.install_path, None);
     Ok(())
 }
@@ -960,6 +982,7 @@ async fn relocate_game(state: State<'_, AppState>, change: RelocateGame) -> Comm
     let db = state.db.clone();
     let imports = state.imports.clone();
     let running = state.running.clone();
+    let data = state.data.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let count = activity.lock().map_err(|_| "操作锁不可用")?;
         imports.ensure_recovery_clear().map_err(|e| e.to_string())?;
@@ -968,6 +991,14 @@ async fn relocate_game(state: State<'_, AppState>, change: RelocateGame) -> Comm
         }
         let mut database = db.lock().map_err(|_| "数据库锁不可用")?;
         let game = database.game(&change.id).map_err(|e| e.to_string())?;
+        crate::maintenance::check_rename_paths(
+            &data,
+            &[
+                Path::new(&game.install_path),
+                Path::new(&change.install_path),
+            ],
+        )
+        .map_err(|e| e.to_string())?;
         running.ensure_idle(&game).map_err(|e| e.to_string())?;
         crate::runtime::ensure_paths_idle(&[std::path::PathBuf::from(&change.install_path)])
             .map_err(|e| e.to_string())?;
@@ -1001,6 +1032,7 @@ async fn rename_game_directory(
             return Err("请先结束当前任务或恢复未完成的文件操作".into());
         }
         let mut database = db.lock().map_err(|_| "数据库锁不可用")?;
+        crate::maintenance::check_rename_paths(&data, &[]).map_err(|e| e.to_string())?;
         let game = database.game(&id).map_err(|e| e.to_string())?;
         running
             .ensure_tracked_idle(&game)
@@ -1015,6 +1047,46 @@ async fn rename_game_directory(
         .map_err(|e| e.to_string())?;
         tasks.update_registration(&expected_install_path, None);
         tasks.update_registration(&saved.install_path, Some(saved.id.clone()));
+        Ok(saved)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+fn rename_recovery_status(state: State<'_, AppState>) -> Option<String> {
+    crate::maintenance::rename_recovery_message(&state.data)
+}
+
+#[tauri::command]
+async fn retry_directory_rename(state: State<'_, AppState>) -> CommandResult<Option<Game>> {
+    let activity = state.activity.clone();
+    let db = state.db.clone();
+    let data = state.data.clone();
+    let tasks = state.tasks.clone();
+    let imports = state.imports.clone();
+    let running = state.running.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let count = activity.lock().map_err(|_| "操作锁不可用")?;
+        crate::runtime::ensure_request_idle(*count, tasks.active()).map_err(|e| e.to_string())?;
+        let Some(id) =
+            crate::maintenance::pending_rename_game_id(&data).map_err(|e| e.to_string())?
+        else {
+            return Ok(None);
+        };
+        let mut database = db.lock().map_err(|_| "数据库锁不可用")?;
+        let game = database.game(&id).map_err(|e| e.to_string())?;
+        if imports.blocks_game(&game) {
+            return Err("请先恢复该游戏未完成的导入文件操作".into());
+        }
+        running
+            .ensure_tracked_idle(&game)
+            .map_err(|e| e.to_string())?;
+        let saved =
+            crate::maintenance::recover_rename(&mut database, &data).map_err(|e| e.to_string())?;
+        if let Some(saved) = &saved {
+            tasks.update_registration(&game.install_path, None);
+            tasks.update_registration(&saved.install_path, Some(id));
+        }
         Ok(saved)
     })
     .await
@@ -1119,6 +1191,14 @@ fn start_registration(
     if selections.is_empty() || selections.len() > 5000 {
         return Err("请选择 1–5000 个候选".into());
     }
+    crate::maintenance::check_rename_paths(
+        &state.data,
+        &selections
+            .iter()
+            .map(|selection| Path::new(&selection.install_path))
+            .collect::<Vec<_>>(),
+    )
+    .map_err(|e| e.to_string())?;
     let scan = state.tasks.get(&scan_id).map_err(|e| e.to_string())?;
     if scan.kind != "scan" || scan.is_active() {
         return Err("请先完成或取消扫描，再加入库".into());
@@ -1190,11 +1270,10 @@ fn with_game_edit<T>(
     write: impl FnOnce(&mut Database) -> crate::domain::Result<T>,
 ) -> CommandResult<T> {
     let _gate = state.activity.lock().map_err(|_| "操作锁不可用")?;
-    if state.tasks.active()
-        || state
-            .imports
-            .blocks_game(&with_db(state, |db| db.game(id))?)
-    {
+    let game = with_db(state, |db| db.game(id))?;
+    crate::maintenance::check_rename_paths(&state.data, &[Path::new(&game.install_path)])
+        .map_err(|e| e.to_string())?;
+    if state.tasks.active() || state.imports.blocks_game(&game) {
         return Err("请先完成或恢复当前文件操作，再修改游戏资料".into());
     }
     with_db(state, write)
@@ -1292,6 +1371,8 @@ async fn play_game(
         crate::runtime::ensure_request_idle(*count, state.tasks.active())
             .map_err(|e| e.to_string())?;
         let pair = with_db(&state, |db| Ok((db.game(&id)?, db.settings()?)))?;
+        crate::maintenance::check_rename_paths(&state.data, &[Path::new(&pair.0.install_path)])
+            .map_err(|e| e.to_string())?;
         if state.imports.blocks_game(&pair.0) {
             return Err("该游戏涉及未恢复的导入文件操作，请先在导入页处理".into());
         }
@@ -1333,6 +1414,7 @@ async fn clear_library(
     let tasks = state.tasks.clone();
     let imports = state.imports.clone();
     let db = state.db.clone();
+    let data = state.data.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let count = activity.lock().map_err(|_| "操作锁不可用")?;
         if *count > 0 {
@@ -1345,6 +1427,7 @@ async fn clear_library(
         if imports.has_pending_files() {
             return Err("仍有未完成导入，不能清空数据库；请先继续或撤回".into());
         }
+        crate::maintenance::check_rename_paths(&data, &[]).map_err(|e| e.to_string())?;
         let job = tasks
             .begin("reset", String::new())
             .map_err(|e| e.to_string())?;
@@ -1458,6 +1541,7 @@ fn save_write_permit(
             .lock()
             .map_err(|_| Error::Validation("数据库锁不可用".into()))?
             .game(game_id)?;
+        crate::maintenance::check_rename_paths(&state.data, &[Path::new(&game.install_path)])?;
         if state.tasks.active() || state.imports.blocks_game(&game) {
             return Err(Error::Validation(
                 "当前有管理器文件任务或该游戏的未恢复导入操作，请先完成或恢复后再保存存档".into(),
@@ -1770,7 +1854,9 @@ fn initialize(app: &tauri::AppHandle) -> std::result::Result<(), Box<dyn std::er
     std::fs::create_dir_all(app.path().app_cache_dir()?)?;
     std::fs::create_dir_all(app.path().app_log_dir()?)?;
     let mut database = Database::open(&data.join(crate::data_directory::DATABASE))?;
-    crate::maintenance::recover_rename(&mut database, &data)?;
+    if let Err(error) = crate::maintenance::recover_rename(&mut database, &data) {
+        eprintln!("Unable to resume directory rename: {error}");
+    }
     app.manage(AppState {
         save_watch: Default::default(),
         #[cfg(windows)]
@@ -1880,6 +1966,8 @@ pub fn run() {
             apply_library_relocation,
             relocate_game,
             rename_game_directory,
+            rename_recovery_status,
+            retry_directory_rename,
             check_mtool,
             run_mtool,
             get_settings,

@@ -296,7 +296,7 @@ impl Fixture {
             .tasks
             .begin("import_apply", paths::path_text(&self.root).unwrap())
             .unwrap();
-        let result = self.store.apply(id, &job, &self.db);
+        let result = self.store.apply(id, &job, &self.db, |_| Ok(()));
         job.finish(
             result
                 .as_ref()

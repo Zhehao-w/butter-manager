@@ -2187,6 +2187,10 @@ impl ImportStore {
         if item.update.is_none() || item.state != "completed" {
             return Err(invalid("只能回退已完成的更新"));
         }
+        crate::maintenance::check_rename_paths(
+            self.directory.parent().unwrap(),
+            &[Path::new(&item.target), Path::new(planned_target(item))],
+        )?;
         if self.has_pending_files() {
             return Err(invalid("请先恢复未完成的操作"));
         }

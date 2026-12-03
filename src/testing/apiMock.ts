@@ -41,6 +41,7 @@ export function resetApiMock(mocked: Api) {
   ])
     fn.mockResolvedValue(undefined);
   mocks.listEditableSaves.mockResolvedValue({ detected_locations: [], slots: [], warnings: [] });
+  mocks.renameRecoveryStatus.mockResolvedValue(null);
   mocks.previewRenpyAppdata.mockResolvedValue({
     token: null,
     path: null,

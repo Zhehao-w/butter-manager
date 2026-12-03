@@ -101,6 +101,8 @@ export const api = {
   recycleImportDuplicate: (token: string) => invoke<void>('recycle_import_duplicate', { token }),
   importPlans: () => invoke<ImportPlan[]>('import_plans'),
   importRecoveryIssues: () => invoke<ImportRecoveryIssue[]>('import_recovery_issues'),
+  renameRecoveryStatus: () => invoke<string | null>('rename_recovery_status'),
+  retryDirectoryRename: () => invoke<Game | null>('retry_directory_rename'),
   openImportRecords: () => invoke<void>('open_import_records'),
   importPlan: (scanId: string, selections: ImportSelection[]) =>
     invoke<string>('start_import_plan', { scanId, selections }),

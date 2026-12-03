@@ -279,6 +279,8 @@ export function ImportPage({
   const gamesById = indexGames(games);
   const [candidates, setCandidates] = useState<ScanCandidate[]>([]);
   const [choices, setChoices] = useState<Record<string, ImportSelection>>({});
+  const sourcesToConfirm = useRef(new Set<string>());
+  const sourceIdentities = useRef(new Map<string, string>());
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [matches, setMatches] = useState<Record<string, ImportMatch[]>>({});
   const [scanId, setScanId] = useState<string | null>(null);
@@ -331,6 +333,10 @@ export function ImportPage({
   }, [scrollScope, visible, search]);
   function removeSources(sources: Set<string>) {
     if (!sources.size) return;
+    for (const source of sources) {
+      sourcesToConfirm.current.delete(source);
+      sourceIdentities.current.delete(source);
+    }
     const keep = (source: string) => !sources.has(source);
     function keepEntries<T>(entries: Record<string, T>) {
       return Object.fromEntries(Object.entries(entries).filter(([source]) => keep(source)));
@@ -343,6 +349,17 @@ export function ImportPage({
   const job = useJob(
     jobId,
     (changes) => {
+      const replaced = new Set<string>();
+      for (const candidate of changes) {
+        const { install_path: source, import_source_id: nextId } = candidate;
+        if (!nextId) continue;
+        const previous = sourceIdentities.current.get(source);
+        if (previous && previous !== nextId) {
+          replaced.add(source);
+          sourcesToConfirm.current.add(source);
+        }
+        sourceIdentities.current.set(source, nextId);
+      }
       setCandidates((current) => {
         const byPath = new Map(current.map((c) => [c.install_path, c]));
         for (const c of changes) byPath.set(c.install_path, c);
@@ -351,7 +368,7 @@ export function ImportPage({
       setChoices((current) => {
         const next = { ...current };
         for (const c of changes) {
-          if (!next[c.install_path])
+          if (!next[c.install_path] || replaced.has(c.install_path))
             next[c.install_path] = {
               source: c.install_path,
               title: c.suggested_title,
@@ -402,6 +419,7 @@ export function ImportPage({
                   suggestions[0].auto_associate !== false &&
                   next[source] &&
                   !next[source].new_override &&
+                  !sourcesToConfirm.current.has(source) &&
                   !next[source].existing_id
                 )
                   next[source] = {
@@ -562,6 +580,7 @@ export function ImportPage({
     });
   }
   function update(source: string, change: Partial<ImportSelection>) {
+    if (change.existing_id || change.new_override) sourcesToConfirm.current.delete(source);
     setChoices((current) => ({
       ...current,
       [source]: {
@@ -655,12 +674,16 @@ export function ImportPage({
     setReviewingPlan(false);
     setPlanId(null);
     switchView('new');
-    const missing = selections.filter(
-      (selection) => !candidates.some((c) => c.install_path === selection.source),
-    );
-    if (missing.length) {
+    const toAnalyze = reviewed.items.flatMap(({ selection: { source }, import_source_id: id }) => {
+      if (id && sourceIdentities.current.get(source) !== id) {
+        sourceIdentities.current.set(source, id);
+        return [source];
+      }
+      return candidates.some((candidate) => candidate.install_path === source) ? [] : [source];
+    });
+    if (toAnalyze.length) {
       try {
-        await analyzeSources(missing.map((selection) => selection.source));
+        await analyzeSources(toAnalyze);
       } catch (error) {
         callbacks.current.onError(String(error));
       }
@@ -676,7 +699,9 @@ export function ImportPage({
   );
   const unresolvedMatches = validSelections.filter(
     (selection) =>
-      !selection.existing_id && !selection.new_override && !!matches[selection.source]?.length,
+      !selection.existing_id &&
+      !selection.new_override &&
+      (sourcesToConfirm.current.has(selection.source) || !!matches[selection.source]?.length),
   ).length;
   const missingLaunchFiles = validSelections.filter((selection) =>
     selection.external_player ? !selection.external_player.game_file : !selection.executable,
@@ -905,8 +930,11 @@ export function ImportPage({
                       ...recommendations,
                     ]
                   : recommendations;
+              const sourceReplaced = sourcesToConfirm.current.has(source);
               const associationIssue =
-                !!recommendations.length && !choice.existing_id && !choice.new_override;
+                (sourceReplaced || !!recommendations.length) &&
+                !choice.existing_id &&
+                !choice.new_override;
               const sameVersion =
                 existing && sameImportVersion(choice.version, existing.current_version);
               const importStatus = associationIssue
@@ -1329,6 +1357,9 @@ export function ImportPage({
                         title="游戏关联"
                         attention={associationIssue || saveIssue}
                       >
+                        {sourceReplaced && (
+                          <p className="notice">来源目录已更换，请重新确认游戏关联。</p>
+                        )}
                         <div
                           className={
                             associations.length
@@ -1426,8 +1457,7 @@ export function ImportPage({
                             </>
                           )}
                           <div className="import-association-actions">
-                            {(choice.existing_id ||
-                              (!!recommendations.length && !choice.new_override)) && (
+                            {(choice.existing_id || associationIssue) && (
                               <button
                                 disabled={disabled}
                                 onClick={() =>
@@ -1798,6 +1828,8 @@ export function ImportPage({
                 const mode = confirmation;
                 setConfirmation(null);
                 if (mode === 'clear') {
+                  sourcesToConfirm.current.clear();
+                  sourceIdentities.current.clear();
                   setCandidates([]);
                   setChoices({});
                   setSelected(new Set());

@@ -136,14 +136,20 @@ pub fn analyze(job: &Arc<Job>, sources: &[String], workers: usize) -> Result<()>
                 }
                 let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let Some(source) = sources.get(i) else { break };
-                match scanner::analyze_quick_controlled(Path::new(source), &|| job.stop(), &|p| {
-                    job.progress(source, p)
-                }) {
-                    Ok(mut candidate) => {
-                        candidate.bundled_mtool =
-                            mtool_cleanup::detect(Path::new(source), &|| job.stop());
-                        job.publish(candidate);
-                    }
+                let path = Path::new(source);
+                let result = (|| -> Result<_> {
+                    let source_id = identity(path)?;
+                    let mut candidate =
+                        scanner::analyze_quick_controlled(path, &|| job.stop(), &|p| {
+                            job.progress(source, p)
+                        })?;
+                    candidate.bundled_mtool = mtool_cleanup::detect(path, &|| job.stop());
+                    require_identity(path, Some(&source_id))?;
+                    candidate.import_source_id = Some(source_id);
+                    Ok(candidate)
+                })();
+                match result {
+                    Ok(candidate) => job.publish(candidate),
                     Err(e) => {
                         if let Ok(mut c) = scanner::pending_candidate(Path::new(source)) {
                             c.status = "error".into();
@@ -171,9 +177,15 @@ pub(crate) fn reuse_analysis(
         if !seen.insert(source.clone()) {
             continue;
         }
-        if let Some(candidate) = previous
-            .and_then(|job| job.candidate(&source))
-            .filter(|candidate| candidate.status == "ready")
+        if let Some(candidate) =
+            previous
+                .and_then(|job| job.candidate(&source))
+                .filter(|candidate| {
+                    candidate.status == "ready"
+                        && candidate.import_source_id.as_ref().is_some_and(|id| {
+                            require_identity(Path::new(&source), Some(id)).is_ok()
+                        })
+                })
         {
             cached.push(candidate);
         } else {
@@ -344,6 +356,7 @@ pub struct PlanView {
 #[derive(Clone, Serialize)]
 pub struct ItemView {
     pub selection: Selection,
+    pub import_source_id: String,
     pub target: String,
     pub bytes: u64,
     pub files: usize,
@@ -358,10 +371,30 @@ pub struct ItemView {
     pub mtool_cleanup: Option<CleanupView>,
 }
 impl Plan {
-    pub(crate) fn affected_update_games(&self, withdraw: bool) -> impl Iterator<Item = &str> {
+    fn check_rename_paths(&self, data: &Path, withdraw: bool) -> Result<()> {
+        let paths: Vec<_> = self
+            .items
+            .iter()
+            .filter(|item| !item.terminal() || (!withdraw && item.cleanup_pending()))
+            .flat_map(|item| {
+                [
+                    item.selection.source.as_str(),
+                    &item.target,
+                    updater::planned_target(item),
+                ]
+            })
+            .map(Path::new)
+            .collect();
+        if paths.is_empty() {
+            return Ok(());
+        }
+        crate::maintenance::check_rename_paths(data, &paths)
+    }
+
+    pub(crate) fn affected_update_games(&self) -> impl Iterator<Item = &str> {
         self.items
             .iter()
-            .filter(move |item| !item.terminal() || !withdraw && item.cleanup_pending())
+            .filter(|item| !item.terminal())
             .filter_map(|item| item.selection.existing_id.as_deref())
     }
 
@@ -376,6 +409,7 @@ impl Plan {
                 .iter()
                 .map(|i| ItemView {
                     selection: i.selection.clone(),
+                    import_source_id: i.source_id.clone(),
                     target: updater::planned_target(i).to_owned(),
                     bytes: i.bytes,
                     files: i.files,
@@ -740,6 +774,16 @@ impl ImportStore {
         for (mut selection, mut candidate) in selections.into_iter().zip(candidates) {
             stopped(job)?;
             let source = checked_dir(Path::new(&selection.source))?;
+            let source_id = identity(&source)?;
+            if candidate
+                .import_source_id
+                .as_ref()
+                .is_some_and(|id| id != &source_id)
+            {
+                return Err(invalid(
+                    "导入来源目录已被替换，请重新添加该目录并确认游戏关联",
+                ));
+            }
             let mut blockers = vec![];
             let existing = selection
                 .existing_id
@@ -958,7 +1002,7 @@ impl ImportStore {
                 game_id: existing
                     .map(|g| g.id.clone())
                     .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
-                source_id: identity(&source)?,
+                source_id,
                 payload_id: None,
             });
             job.completed_one(&paths::path_text(&source)?);
@@ -994,6 +1038,7 @@ impl ImportStore {
             }
         }
         stopped(job)?;
+        plan.check_rename_paths(self.directory.parent().unwrap(), false)?;
         self.save(&plan)
     }
     pub fn apply(
@@ -1001,9 +1046,11 @@ impl ImportStore {
         id: &str,
         job: &Arc<Job>,
         database: &Arc<Mutex<Database>>,
+        check_cleanup_idle: impl Fn(&Game) -> Result<()>,
     ) -> Result<Vec<String>> {
         self.ensure_recovery_clear()?;
         let mut plan = self.get(id)?;
+        plan.check_rename_paths(self.directory.parent().unwrap(), false)?;
         let settings = database.lock().unwrap().settings()?;
         let unfinished = plan.items.iter().any(|item| !item.terminal());
         if unfinished
@@ -1067,7 +1114,7 @@ impl ImportStore {
         for index in 0..plan.items.len() {
             job.transfer_item(&plan.items[index].selection.title, plan.items[index].bytes);
             if plan.items[index].terminal() {
-                self.cleanup_mtool(&mut plan, index, job, database)?;
+                self.cleanup_mtool(&mut plan, index, job, database, &check_cleanup_idle)?;
                 job.completed_one(&plan.items[index].target);
                 continue;
             }
@@ -1091,7 +1138,7 @@ impl ImportStore {
                 self.save(&plan)?;
                 return Err(e);
             }
-            self.cleanup_mtool(&mut plan, index, job, database)?;
+            self.cleanup_mtool(&mut plan, index, job, database, &check_cleanup_idle)?;
             job.completed_one(&plan.items[index].target);
         }
         plan.status = "completed".into();
@@ -1363,6 +1410,7 @@ impl ImportStore {
     pub fn withdraw(&self, id: &str, job: &Job, database: &Arc<Mutex<Database>>) -> Result<()> {
         self.ensure_recovery_clear()?;
         let mut plan = self.get(id)?;
+        plan.check_rename_paths(self.directory.parent().unwrap(), true)?;
         plan.status = "withdrawing".into();
         self.save(&plan)?;
         job.stage("撤回未登记项", plan.items.len());
@@ -2290,7 +2338,7 @@ mod tests {
                 .tasks
                 .begin("import_apply", self.root.display().to_string())
                 .unwrap();
-            let result = self.store.apply(id, &job, &self.db);
+            let result = self.store.apply(id, &job, &self.db, |_| Ok(()));
             job.finish(
                 result
                     .as_ref()
@@ -2339,38 +2387,65 @@ mod tests {
 
     #[test]
     fn incremental_analysis_reuses_ready_results_and_rescans_only_fresh_or_missing_sources() {
+        let fixture = Fixture::new();
+        let old = fixture.game("Old");
+        let planned = fixture.plan(std::slice::from_ref(&old));
+        let retry = fixture.game("Retry");
+        let removed = fixture.game("Removed");
         let tasks = TaskManager::default();
         let previous = tasks.begin("import_analysis", String::new()).unwrap();
-        for (path, status) in [
-            ("Old", "ready"),
-            ("Retry", "incomplete"),
-            ("Removed", "ready"),
-        ] {
-            let mut candidate = scanner::pending_candidate(Path::new(path)).unwrap();
-            candidate.install_path = path.into();
+        for (path, status) in [(&old, "ready"), (&retry, "incomplete"), (&removed, "ready")] {
+            let mut candidate = scanner::pending_candidate(path).unwrap();
+            candidate.import_source_id = Some(identity(path).unwrap());
             candidate.status = status.into();
             previous.publish(candidate);
         }
         previous.finish(Ok(vec![]));
+        let old_path = paths::path_text(&old).unwrap();
+        let retry_path = paths::path_text(&retry).unwrap();
         let mut fresh = vec!["New".into()];
         let cached = reuse_analysis(
             &mut fresh,
             Some(&previous),
-            vec!["Old".into(), "Retry".into(), "Missing".into(), "New".into()],
+            vec![
+                old_path.clone(),
+                retry_path.clone(),
+                "Missing".into(),
+                "New".into(),
+            ],
         );
-        assert_eq!(fresh, ["New", "Retry", "Missing"]);
+        assert_eq!(fresh, ["New", &retry_path, "Missing"]);
         assert_eq!(cached.len(), 1);
         let next = tasks.begin("import_analysis", String::new()).unwrap();
         next.retain_candidates(cached);
-        assert!(next.candidate("Old").is_some());
-        assert!(next.candidate("Removed").is_none());
+        assert!(next.candidate(&old_path).is_some());
+        assert!(next
+            .candidate(&paths::path_text(&removed).unwrap())
+            .is_none());
         assert!(next.page(0).changes.is_empty());
 
-        let mut fresh = vec!["Old".into()];
-        assert!(reuse_analysis(&mut fresh, Some(&previous), vec![]).is_empty());
-        assert_eq!(fresh, ["Old"]);
+        let original = old.with_file_name("Old preserved");
+        fs::rename(&old, original).unwrap();
+        fs::create_dir(&old).unwrap();
+        let mut fresh = vec!["New".into()];
+        assert!(reuse_analysis(&mut fresh, Some(&previous), vec![old_path.clone()]).is_empty());
+        assert_eq!(fresh, ["New", &old_path]);
         assert!(reuse_analysis(&mut fresh, None, vec!["Missing".into()]).is_empty());
-        assert_eq!(fresh, ["Old", "Missing"]);
+        assert_eq!(fresh, ["New", &old_path, "Missing"]);
+        let draft = fixture.store.get(&planned).unwrap();
+        let job = Arc::new(Job::recovery(draft.root.clone()));
+        let error = fixture
+            .store
+            .prepare(
+                &job,
+                draft.settings,
+                vec![previous.candidate(&old_path).unwrap()],
+                vec![draft.items[0].selection.clone()],
+                &[],
+            )
+            .unwrap_err();
+        assert!(error.to_string().contains("导入来源目录已被替换"));
+        assert!(old.is_dir());
     }
 
     #[test]
@@ -2396,7 +2471,7 @@ mod tests {
         assert!(recovered.get(&bad_id).is_err());
         assert!(recovered.ensure_recovery_clear().is_err());
         let job = f.tasks.begin("import_apply", String::new()).unwrap();
-        assert!(recovered.apply(&good_id, &job, &f.db).is_err());
+        assert!(recovered.apply(&good_id, &job, &f.db, |_| Ok(())).is_err());
         assert_eq!(fs::read(&broken_record).unwrap(), b"{truncated");
         assert_eq!(
             fs::read(good_source.join("包装/Save/存档.dat")).unwrap(),
@@ -2637,7 +2712,7 @@ mod tests {
         let id = f.plan(std::slice::from_ref(&source));
         let job = f.tasks.begin("import_apply", String::new()).unwrap();
         job.request_cancel();
-        assert!(f.store.apply(&id, &job, &f.db).is_err());
+        assert!(f.store.apply(&id, &job, &f.db, |_| Ok(())).is_err());
         job.finish(Err("cancel".into()));
         assert!(source.exists());
         assert!(f.db.lock().unwrap().games().unwrap().is_empty());
@@ -2653,7 +2728,10 @@ mod tests {
             let recovered = ImportStore::open(f.store.directory.clone()).unwrap();
             assert_eq!(recovered.get(&id).unwrap().status, "interrupted");
             let job = f.tasks.begin("import_apply", String::new()).unwrap();
-            assert_eq!(recovered.apply(&id, &job, &f.db).unwrap().len(), 1);
+            assert_eq!(
+                recovered.apply(&id, &job, &f.db, |_| Ok(())).unwrap().len(),
+                1
+            );
             assert!(!source.exists());
             assert_eq!(f.db.lock().unwrap().games().unwrap().len(), 1);
         }

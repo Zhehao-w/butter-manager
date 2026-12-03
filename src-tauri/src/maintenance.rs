@@ -345,19 +345,61 @@ pub fn rename_game(
     result
 }
 
-pub fn recover_rename(db: &mut crate::db::Database, data: &Path) -> Result<()> {
+fn read_rename_record(data: &Path) -> Result<Option<RenameRecord>> {
     let path = data.join(RENAME_RECORD);
     if !path.try_exists()? {
-        return Ok(());
+        return Ok(None);
     }
     let metadata = std::fs::symlink_metadata(&path)?;
     if !metadata.is_file() || crate::scanner::is_link(&metadata) || metadata.len() > 64 * 1024 {
         return Err(Error::Validation("目录改名恢复记录无效，文件已保留".into()));
     }
-    let record: RenameRecord =
-        serde_json::from_reader(std::io::BufReader::new(std::fs::File::open(path)?))
-            .map_err(|e| Error::Validation(format!("目录改名恢复记录无法读取：{e}")))?;
-    finish_rename(&record, db, data)?;
+    serde_json::from_reader(std::io::BufReader::new(std::fs::File::open(path)?))
+        .map(Some)
+        .map_err(|e| Error::Validation(format!("目录改名恢复记录无法读取：{e}")))
+}
+
+pub fn recover_rename(db: &mut crate::db::Database, data: &Path) -> Result<Option<Game>> {
+    read_rename_record(data)?
+        .map(|record| finish_rename(&record, db, data))
+        .transpose()
+}
+
+pub(crate) fn rename_recovery_message(data: &Path) -> Option<String> {
+    match read_rename_record(data) {
+        Ok(Some(record)) => Some(format!("{} 的目录改名尚未完成", record.old.display_title)),
+        Ok(None) => None,
+        Err(error) => Some(error.to_string()),
+    }
+}
+
+#[cfg(feature = "desktop")]
+pub(crate) fn pending_rename_game_id(data: &Path) -> Result<Option<String>> {
+    Ok(read_rename_record(data)?.map(|record| record.id))
+}
+
+/// A failed recovery keeps both paths reserved even when one is temporarily offline.
+pub(crate) fn check_rename_paths(data: &Path, paths: &[&Path]) -> Result<()> {
+    let Some(record) = read_rename_record(data)? else {
+        return Ok(());
+    };
+    let key =
+        |path: &Path| crate::paths::path_key(dunce::simplified(path)).map(std::path::PathBuf::from);
+    let old = key(Path::new(&record.old.install_path))?;
+    let new = key(Path::new(&record.new.install_path))?;
+    for path in paths {
+        let path = key(path)?;
+        if path.starts_with(&old)
+            || old.starts_with(&path)
+            || path.starts_with(&new)
+            || new.starts_with(&path)
+        {
+            return Err(invalid_cleanup("请先恢复该游戏的目录改名"));
+        }
+    }
+    if paths.is_empty() {
+        return Err(invalid_cleanup("请先恢复未完成的目录改名"));
+    }
     Ok(())
 }
 
@@ -892,7 +934,7 @@ pub(crate) mod tests {
 
     #[test]
     fn directory_rename_recovers_each_transition_idempotently_and_refuses_replaced_directory() {
-        for stage in ["prepared", "renamed", "committed", "replaced"] {
+        for stage in ["prepared", "renamed", "committed", "replaced", "offline"] {
             let temp = tempfile::tempdir().unwrap();
             let (mut db, data, id) = rename_fixture(temp.path());
             let old = db.game(&id).unwrap();
@@ -905,6 +947,8 @@ pub(crate) mod tests {
                 )
                 .unwrap();
                 std::fs::create_dir(&record.old.install_path).unwrap();
+            } else if stage == "offline" {
+                std::fs::rename(&record.old.install_path, temp.path().join("offline")).unwrap();
             } else if stage != "prepared" {
                 crate::importer::rename_new(
                     Path::new(&record.old.install_path),
@@ -924,6 +968,15 @@ pub(crate) mod tests {
             }
             drop(db);
             let mut db = crate::db::Database::open(&data.join("fixture.db")).unwrap();
+            if stage == "offline" {
+                assert!(recover_rename(&mut db, &data).is_err());
+                assert!(rename_recovery_message(&data).is_some());
+                for path in [&record.old.install_path, &record.new.install_path] {
+                    assert!(check_rename_paths(&data, &[Path::new(path)]).is_err());
+                }
+                assert!(check_rename_paths(&data, &[&temp.path().join("unrelated")]).is_ok());
+                std::fs::rename(temp.path().join("offline"), &record.old.install_path).unwrap();
+            }
             if stage == "replaced" {
                 assert!(recover_rename(&mut db, &data).is_err());
                 assert_eq!(db.game(&id).unwrap().install_path, old.install_path);

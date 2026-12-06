@@ -5,7 +5,7 @@ butter-manager 是 Windows x64 本地游戏库、启动器与存档编辑器。�
 ## 已交付能力
 
 - **游戏库整理**　支持列表和卡片、搜索、组合筛选、收藏、标签和批量标记。正在玩的游戏可置顶，并单独选择排序。「管理标签」显示关联游戏数，支持重命名和删除。[游戏库整理](library-organization.md)
-- **游戏启动**　支持 EXE、BAT、Windows 默认应用、公共 MTool 和本地 QSP。扫描和导入可识别标准 Ren’Py 游戏的根目录启动 BAT，并优先推荐 Unity 主程序。可设置工作目录、直接 EXE 参数与 Bakin 启动策略。[启动参数](launch-arguments.md) · [Bakin](mtool-bakin.md) · [QSP](qsp-support.md)
+- **游戏启动**　支持 EXE、BAT、Windows 默认应用、公共 MTool 和本地 QSP。扫描和导入会优先推荐与数据目录匹配的 Unity 主程序。可设置工作目录、直接 EXE 参数与 Bakin 启动策略。[启动参数](launch-arguments.md) · [Bakin](mtool-bakin.md) · [QSP](qsp-support.md)
 - **导入、更新与回退**　批量添加目录，确认目标、游戏关联和存档处理后执行。支持中断后继续或撤回。更新保留游戏身份与资料，回退按最近一次已提交更新和旧版回收站状态判断。[导入与恢复](v0.3-implementation.md) · [关联记忆](import-association-memory.md)
 - **存档发现与编辑**　可查找或手动关联游戏目录和 AppData 中的存档，支持通过游戏内保存定位。编辑器支持 RPG Maker MV / MZ、Ren’Py、ES3、Naninovel、VNEM/NGAM v1 和 Godot 4 FileAccess 存档。[存档发现](save-detection.md) · [编辑范围](save-editor-lite.md)
 - **文件维护**　支持库内查重、随包 MTool 回收、Ren’Py AppData 手动清理、目录重命名、重新关联和批量路径迁移。目录改名中断后可从应用内重试恢复。[查重](library-duplicates.md) · [MTool 清理](import-mtool-cleanup.md) · [路径迁移](portable.md)

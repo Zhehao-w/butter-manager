@@ -314,28 +314,6 @@ fn is_patch_for_player(file: &str, player: &str) -> bool {
     })
 }
 
-fn renpy_launch_bat_name(name: &str) -> bool {
-    matches!(
-        name,
-        "点此启动游戏.bat" | "启动游戏.bat" | "start game.bat" | "launch game.bat"
-    )
-}
-
-fn launch_candidate(relative_path: String, metadata: &fs::Metadata, score: i32) -> ExeCandidate {
-    ExeCandidate {
-        relative_path,
-        architecture: "Unknown".into(),
-        score,
-        size_bytes: metadata.len(),
-        modified_ms: metadata
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_millis())
-            .unwrap_or(0),
-    }
-}
-
 /// Recheck an existing game's saved launcher instead of trusting a moved/misidentified path.
 pub fn analyze_game_controlled(
     game: &crate::domain::Game,
@@ -524,7 +502,6 @@ fn analyze_inner<'a>(
     let mut signals = std::collections::HashMap::new();
     let mut qsp_files = vec![];
     let mut html_files = vec![];
-    let mut root_launch_bats = vec![];
     let mut stack = vec![(root.clone(), 0)];
     while let Some((directory, depth)) = stack.pop() {
         if stop() {
@@ -593,10 +570,8 @@ fn analyze_inner<'a>(
             }
             let generated_launcher =
                 depth == 0 && file_type.is_file() && crate::mtool::generated_launcher_name(&name);
-            let renpy_launcher = depth == 0 && renpy_launch_bat_name(&name);
             if file_type.is_file()
                 && !generated_launcher
-                && !renpy_launcher
                 && ((!name.ends_with(".exe")
                     && !name.ends_with(".qsp")
                     && !name.ends_with(".html")
@@ -645,15 +620,19 @@ fn analyze_inner<'a>(
                     path.strip_prefix(&root)
                         .map_err(|e| Error::Validation(e.to_string()))?,
                 )?;
-                if renpy_launcher {
-                    root_launch_bats.push(launch_candidate(relative.clone(), &metadata, 0));
-                }
                 if name.ends_with(".exe") && !helper(&name) && candidate.executables.len() < 32 {
-                    candidate.executables.push(launch_candidate(
-                        relative,
-                        &metadata,
-                        if depth == 0 { 100 } else { 70 - depth },
-                    ));
+                    candidate.executables.push(ExeCandidate {
+                        relative_path: relative,
+                        architecture: "Unknown".into(),
+                        score: if depth == 0 { 100 } else { 70 - depth },
+                        size_bytes: metadata.len(),
+                        modified_ms: metadata
+                            .modified()
+                            .ok()
+                            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                            .map(|d| d.as_millis())
+                            .unwrap_or(0),
+                    });
                 } else if name.ends_with(".qsp") {
                     if qsp_files.len() < 64 {
                         qsp_files.push(relative);
@@ -663,7 +642,18 @@ fn analyze_inner<'a>(
                 } else if (name.ends_with(".html") || name.ends_with(".htm"))
                     && html_files.len() < 8
                 {
-                    html_files.push(launch_candidate(relative, &metadata, 60 - depth));
+                    html_files.push(ExeCandidate {
+                        relative_path: relative,
+                        architecture: "Unknown".into(),
+                        score: 60 - depth,
+                        size_bytes: metadata.len(),
+                        modified_ms: metadata
+                            .modified()
+                            .ok()
+                            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                            .map(|d| d.as_millis())
+                            .unwrap_or(0),
+                    });
                 } else if inspect_files && name.ends_with(".bat") && candidate.bats.len() < 8 {
                     let file = crate::paths::contained_file(&root, &relative, "bat")?;
                     let mut bat = analyze_bat(&file, relative);
@@ -1004,33 +994,6 @@ fn analyze_inner<'a>(
         candidate.status = "skipped".into();
     }
     candidate.external_mtool_translation &= candidate.status == "ready";
-    // Standard Ren'Py packages may supply a root launcher with an explicit name.
-    // Keep the EXE recommendation for ambiguous names and MTool packages.
-    if let [bat] = root_launch_bats.as_mut_slice() {
-        let keep_selection =
-            preferred_executable.is_some_and(|path| path.eq_ignore_ascii_case(&bat.relative_path));
-        if candidate.status == "ready"
-            && candidate.engine == "Ren'Py"
-            && candidate.working_directory == "."
-            && !candidate.mtool_detected
-            && !candidate.bundled_tool
-            && !candidate.external_mtool_translation
-            && !candidate
-                .bats
-                .iter()
-                .any(|analysis| analysis.recipe.is_some())
-            && (keep_selection || (preferred_executable.is_none() && mode != ScanMode::GameDetail))
-        {
-            bat.score = candidate
-                .executables
-                .first()
-                .map_or(100, |exe| exe.score + 1);
-            candidate
-                .bats
-                .retain(|analysis| analysis.path != bat.relative_path);
-            candidate.executables.insert(0, bat.clone());
-        }
-    }
     Ok((candidate, preferred_executable))
 }
 
@@ -1195,50 +1158,6 @@ start "" "F:\Old Tool\MTool.exe" "F:\Old Tool""#,
                 .main_executable
                 .as_deref(),
             Some("魔女の遺産.exe")
-        );
-    }
-
-    #[test]
-    fn standard_renpy_scan_prefers_one_clearly_named_root_bat() {
-        let temp = tempfile::tempdir().unwrap();
-        let root = temp.path();
-        fs::create_dir(root.join("renpy")).unwrap();
-        fs::create_dir_all(root.join("game/saves")).unwrap();
-        fs::write(root.join("Game.exe"), b"fixture").unwrap();
-        fs::write(root.join("config.bat"), b"@echo off").unwrap();
-        let launch = r#"@start "" "%~dp0Game.exe""#;
-        let first = root.join("点此启动游戏.bat");
-        fs::write(&first, launch).unwrap();
-        for candidate in [
-            analyze_quick_controlled(root, &|| false, &|_| {}).unwrap(),
-            analyze_directory(root).unwrap(),
-        ] {
-            assert_eq!(candidate.engine, "Ren'Py");
-            assert_eq!(candidate.executables[0].relative_path, "点此启动游戏.bat");
-            assert_eq!(candidate.working_directory, ".");
-            assert_eq!(candidate.save_paths, ["<GAME>/game/saves"]);
-        }
-
-        let other_bat = root.join("Launch Game.bat");
-        fs::write(&other_bat, launch).unwrap();
-        assert_eq!(
-            analyze_directory(root).unwrap().executables[0].relative_path,
-            "Game.exe"
-        );
-        fs::remove_file(other_bat).unwrap();
-        fs::write(root.join("Start With Tool.bat"), b"fixture").unwrap();
-        assert_eq!(
-            analyze_quick_controlled(root, &|| false, &|_| {})
-                .unwrap()
-                .executables[0]
-                .relative_path,
-            "Game.exe"
-        );
-        fs::remove_file(root.join("Start With Tool.bat")).unwrap();
-        fs::remove_dir(root.join("renpy")).unwrap();
-        assert_eq!(
-            analyze_directory(root).unwrap().executables[0].relative_path,
-            "Game.exe"
         );
     }
 

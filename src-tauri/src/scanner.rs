@@ -287,6 +287,7 @@ pub fn analyze_controlled(
     progress: &dyn Fn(&Path),
 ) -> Result<ScanCandidate> {
     analyze_inner(path, deep, ScanMode::Install, None, stop, progress)
+        .map(|(candidate, _)| candidate)
 }
 
 pub fn analyze_selected_controlled(
@@ -296,6 +297,21 @@ pub fn analyze_selected_controlled(
     progress: &dyn Fn(&Path),
 ) -> Result<ScanCandidate> {
     analyze_inner(path, false, ScanMode::Install, executable, stop, progress)
+        .map(|(candidate, _)| candidate)
+}
+
+fn is_patch_for_player(file: &str, player: &str) -> bool {
+    let file = file.replace('\\', "/").to_lowercase();
+    let player = player.replace('\\', "/").to_lowercase();
+    let Some((file, player)) = file.strip_suffix(".exe").zip(player.strip_suffix(".exe")) else {
+        return false;
+    };
+    let separator = |c: char| c.is_whitespace() || "-_.()[]".contains(c);
+    file.strip_prefix(player).is_some_and(|suffix| {
+        !suffix.contains('/')
+            && suffix.starts_with(separator)
+            && suffix.rsplit(separator).find(|word| !word.is_empty()) == Some("patch")
+    })
 }
 
 /// Recheck an existing game's saved launcher instead of trusting a moved/misidentified path.
@@ -310,8 +326,19 @@ pub fn analyze_game_controlled(
         crate::paths::launch_file(root, value).is_ok()
             && !helper(value.replace('\\', "/").rsplit('/').next().unwrap_or(value))
     });
-    let mut candidate =
+    let (mut candidate, selected) =
         analyze_inner(root, false, ScanMode::GameDetail, preferred, stop, progress)?;
+    if saved.is_some() && selected.is_none() {
+        candidate.warnings.push(
+            if preferred.is_some() {
+                "原启动文件是补丁程序，已找到匹配的 Unity 游戏主程序"
+            } else {
+                "原启动文件不存在或属于配置工具，已重新寻找游戏启动文件"
+            }
+            .into(),
+        );
+    }
+    let preferred = selected;
     if let Some(index) = preferred.and_then(|file| {
         candidate.executables.iter().position(|exe| {
             exe.relative_path
@@ -321,11 +348,6 @@ pub fn analyze_game_controlled(
     }) {
         let selected = candidate.executables.remove(index);
         candidate.executables.insert(0, selected);
-    }
-    if saved.is_some() && preferred.is_none() {
-        candidate
-            .warnings
-            .push("原启动文件不存在或属于配置工具，已重新寻找游戏启动文件".into());
     }
     if candidate.qsp.is_none() && candidate.status == "ready" {
         let ambiguous = preferred.is_none()
@@ -442,6 +464,7 @@ pub fn analyze_quick_controlled(
     progress: &dyn Fn(&Path),
 ) -> Result<ScanCandidate> {
     analyze_inner(path, false, ScanMode::Quick, None, stop, progress)
+        .map(|(candidate, _)| candidate)
 }
 
 #[derive(PartialEq, Eq)]
@@ -451,14 +474,14 @@ enum ScanMode {
     GameDetail,
 }
 
-fn analyze_inner(
+fn analyze_inner<'a>(
     path: &Path,
     deep: bool,
     mode: ScanMode,
-    preferred_executable: Option<&str>,
+    preferred_executable: Option<&'a str>,
     stop: &dyn Fn() -> bool,
     progress: &dyn Fn(&Path),
-) -> Result<ScanCandidate> {
+) -> Result<(ScanCandidate, Option<&'a str>)> {
     let inspect_files = mode != ScanMode::Quick;
     let started = Instant::now();
     if is_link(&fs::symlink_metadata(path)?) {
@@ -765,7 +788,12 @@ fn analyze_inner(
                     )
                 });
             if detected.engines.len() == 1 {
-                executable.score += 30;
+                // A matching Unity data directory identifies the player, even inside a wrapper.
+                executable.score += if detected.engines.contains("Unity") {
+                    60
+                } else {
+                    30
+                };
             }
             if base
                 .main
@@ -821,6 +849,24 @@ fn analyze_inner(
         .executables
         .first()
         .map(|v| v.relative_path.as_str());
+    let preferred_executable = preferred_executable.filter(|preferred| {
+        // An explicit import selection stays explicit. In detail, correct a saved patch
+        // if the ranked player is from the same Unity package.
+        let Some(player) = executable.filter(|_| mode == ScanMode::GameDetail) else {
+            return true;
+        };
+        let has_unity_layout = |file: &str| {
+            executable_evidence
+                .get(file)
+                .is_some_and(|e| e.engines.len() == 1 && e.engines.contains("Unity"))
+        };
+        let preferred = preferred.replace('\\', "/");
+        !(has_unity_layout(player)
+            && is_patch_for_player(&preferred, player)
+            && !executable_evidence.keys().any(|file| {
+                has_unity_layout(file) && file.replace('\\', "/").eq_ignore_ascii_case(&preferred)
+            }))
+    });
     candidate.working_directory = executable_directory(preferred_executable.or(executable))?;
     let mut engine_conflict = false;
     if let Some(exe) = preferred_executable.or(executable) {
@@ -948,7 +994,7 @@ fn analyze_inner(
         candidate.status = "skipped".into();
     }
     candidate.external_mtool_translation &= candidate.status == "ready";
-    Ok(candidate)
+    Ok((candidate, preferred_executable))
 }
 
 fn qsp_player_rank(file: &str) -> i32 {
@@ -1113,6 +1159,67 @@ start "" "F:\Old Tool\MTool.exe" "F:\Old Tool""#,
                 .as_deref(),
             Some("魔女の遺産.exe")
         );
+    }
+
+    #[test]
+    fn unity_player_in_wrapper_outranks_outer_patch_on_initial_scan_and_import() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        fs::create_dir_all(root.join("Package/Game_Data")).unwrap();
+        for file in [
+            "Game JP patch.exe",
+            "Package/Game.exe",
+            "Package/UnityPlayer.dll",
+        ] {
+            fs::write(root.join(file), b"fixture").unwrap();
+        }
+        for scan in [
+            analyze_quick_controlled(root, &|| false, &|_| {}),
+            analyze_directory(root),
+        ] {
+            let candidate = scan.unwrap();
+            assert_eq!(candidate.engine, "Unity");
+            assert_eq!(candidate.working_directory, "Package");
+            assert_eq!(
+                candidate.executables[0].relative_path.replace('\\', "/"),
+                "Package/Game.exe"
+            );
+        }
+    }
+
+    #[test]
+    fn game_analysis_replaces_a_saved_patch_only_when_a_matching_unity_player_exists() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("Kurone's Feelings");
+        fs::create_dir(&root).unwrap();
+        let player = "Kurone's Feelings.exe";
+        let patch = "Kurone's Feelings JP patch.exe";
+        for file in [player, patch, "UnityPlayer.dll", "UnityCrashHandler64.exe"] {
+            fs::write(root.join(file), b"fixture").unwrap();
+        }
+        let mut game = crate::maintenance::tests::fixture_game(&root);
+        game.main_executable = Some(patch.into());
+        let recommend = || {
+            let candidate = analyze_game_controlled(&game, &|| false, &|_| {}).unwrap();
+            (
+                candidate.engine,
+                candidate
+                    .recommended_launch
+                    .unwrap()
+                    .main_executable
+                    .unwrap(),
+            )
+        };
+        assert_eq!(recommend(), ("Unknown".into(), patch.into()));
+
+        fs::create_dir(root.join("Kurone's Feelings_Data")).unwrap();
+        let import = analyze_directory(&root).unwrap();
+        assert_eq!(import.executables[0].relative_path, player);
+        assert_eq!(import.engine, "Unity");
+        assert_eq!(recommend(), ("Unity".into(), player.into()));
+
+        fs::create_dir(root.join("Kurone's Feelings JP patch_Data")).unwrap();
+        assert_eq!(recommend(), ("Unity".into(), patch.into()));
     }
 
     #[test]

@@ -314,6 +314,13 @@ fn is_patch_for_player(file: &str, player: &str) -> bool {
     })
 }
 
+fn root_exe(file: &str) -> bool {
+    !file.contains(['\\', '/'])
+        && Path::new(file)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+}
+
 /// Recheck an existing game's saved launcher instead of trusting a moved/misidentified path.
 pub fn analyze_game_controlled(
     game: &crate::domain::Game,
@@ -331,7 +338,7 @@ pub fn analyze_game_controlled(
     if saved.is_some() && selected.is_none() {
         candidate.warnings.push(
             if preferred.is_some() {
-                "原启动文件是补丁程序，已找到匹配的 Unity 游戏主程序"
+                "原启动文件与检测到的游戏入口不匹配，已重新推荐启动文件"
             } else {
                 "原启动文件不存在或属于配置工具，已重新寻找游戏启动文件"
             }
@@ -696,6 +703,36 @@ fn analyze_inner<'a>(
             crate::engine_detection::quick(directory, names),
         );
     }
+    // A lone, complete NW.js game one level down is stronger evidence than
+    // arbitrary root EXEs. Prefer a verified forwarding launcher over the runtime.
+    let mut nw_packages = evidence.iter().filter(|(directory, package)| {
+        directory.parent() == Some(root.as_path())
+            && package.nw_package
+            && package.engines.len() == 1
+            && package
+                .engines
+                .iter()
+                .any(|engine| matches!(*engine, "RPG Maker MV" | "RPG Maker MZ" | "TyranoScript"))
+    });
+    let nw_package = nw_packages.next().filter(|_| {
+        nw_packages.next().is_none()
+            && evidence
+                .get(&root)
+                .is_some_and(|base| base.main.is_none() && base.engines.is_empty())
+    });
+    let nw_launcher = nw_package.and_then(|(directory, _)| {
+        let directory = directory.file_name()?.to_str()?;
+        let mut matching = candidate
+            .executables
+            .iter()
+            .map(|exe| exe.relative_path.as_str())
+            .take_while(|_| !stopped())
+            .filter(|exe| {
+                root_exe(exe) && crate::engine_detection::launches_nw_runtime(&root, exe, directory)
+            });
+        let launcher = matching.next()?;
+        (!stopped() && matching.next().is_none()).then(|| launcher.to_owned())
+    });
     // HTML is a launch recommendation only when it contains a Twine runtime declaration.
     // Do not suggest readmes, arbitrary web pages, or Electron/NW.js internal pages.
     let mut executable_evidence = std::collections::HashMap::new();
@@ -787,6 +824,14 @@ fn analyze_inner<'a>(
                         base.clone(),
                     )
                 });
+            if let Some((runtime, package)) = nw_package {
+                if nw_launcher.as_deref() == Some(executable.relative_path.as_str())
+                    || (directory == runtime && filename.eq_ignore_ascii_case("nw.exe"))
+                {
+                    detected.engines.extend(&package.engines);
+                    detected.main = Some(filename.into());
+                }
+            }
             if detected.engines.len() == 1 {
                 // A matching Unity data directory identifies the player, even inside a wrapper.
                 executable.score += if detected.engines.contains("Unity") {
@@ -795,7 +840,7 @@ fn analyze_inner<'a>(
                     30
                 };
             }
-            if base
+            if detected
                 .main
                 .as_deref()
                 .is_some_and(|main| main.eq_ignore_ascii_case(filename))
@@ -850,8 +895,8 @@ fn analyze_inner<'a>(
         .first()
         .map(|v| v.relative_path.as_str());
     let preferred_executable = preferred_executable.filter(|preferred| {
-        // An explicit import selection stays explicit. In detail, correct a saved patch
-        // if the ranked player is from the same Unity package.
+        // An explicit import selection stays explicit. Game detail can correct
+        // a saved EXE if there is structural evidence for another game entry.
         let Some(player) = executable.filter(|_| mode == ScanMode::GameDetail) else {
             return true;
         };
@@ -861,11 +906,18 @@ fn analyze_inner<'a>(
                 .is_some_and(|e| e.engines.len() == 1 && e.engines.contains("Unity"))
         };
         let preferred = preferred.replace('\\', "/");
-        !(has_unity_layout(player)
+        let unity_patch = has_unity_layout(player)
             && is_patch_for_player(&preferred, player)
             && !executable_evidence.keys().any(|file| {
                 has_unity_layout(file) && file.replace('\\', "/").eq_ignore_ascii_case(&preferred)
-            }))
+            });
+        let unrelated_root_exe = nw_launcher.as_deref() == Some(player)
+            && root_exe(&preferred)
+            && !preferred.eq_ignore_ascii_case(player)
+            && !executable_evidence.iter().any(|(file, detected)| {
+                file.eq_ignore_ascii_case(&preferred) && !detected.engines.is_empty()
+            });
+        !unity_patch && !unrelated_root_exe
     });
     candidate.working_directory = executable_directory(preferred_executable.or(executable))?;
     let mut engine_conflict = false;

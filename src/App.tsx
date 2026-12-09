@@ -3049,6 +3049,7 @@ function GameDetail({
   useEffect(() => {
     setDebugText('');
   }, [
+    draft.engine,
     draft.mtool_strategy,
     draft.main_executable,
     draft.mtool_target_exe,
@@ -3195,10 +3196,8 @@ function GameDetail({
       setMessage('分析完成，可在「存档位置」查看匹配依据并选择位置。');
     }
   }, [analysis]);
-  const launchChanged = Object.keys(configuration).some(
-    (key) =>
-      JSON.stringify(configuration[key as keyof LaunchConfiguration] ?? null) !==
-      JSON.stringify(game[key as keyof LaunchConfiguration] ?? null),
+  const launchChanged = (Object.keys(configuration) as (keyof typeof configuration)[]).some(
+    (key) => JSON.stringify(configuration[key] ?? null) !== JSON.stringify(game[key] ?? null),
   );
   // A check of the saved launch file must not block a newly selected file.
   // The backend validates the current paths again before executing anything.
@@ -3379,7 +3378,7 @@ function GameDetail({
                   }
                   onClick={() => {
                     setMessage('');
-                    const launch = () => onPlay(configuration);
+                    const launch = () => onPlay({ ...configuration, engine: draft.engine });
                     void (pendingStatus.current ? pendingStatus.current.then(launch) : launch())
                       .then(() => setMessage('启动请求已发送。'))
                       .catch((reason) => setMessage(String(reason)));
@@ -3724,6 +3723,7 @@ function GameDetail({
                 {draft.launch_type === 'MTOOL' && (
                   <MToolConfiguration
                     id={game.id}
+                    engine={draft.engine}
                     executable={draft.mtool_target_exe || draft.main_executable}
                     strategy={draft.mtool_strategy ?? 'INJECT'}
                     onStrategy={(strategy) =>

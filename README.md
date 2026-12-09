@@ -31,9 +31,9 @@
 | 处理重复文件和路径变更 | 查看重复推荐、回收随包 MTool、重命名游戏目录或批量迁移库路径                                          |
 | 定位和编辑存档         | 查找本地或 AppData 存档，按名称、路径或值搜索受支持的字段                                             |
 
-> **1.6.16 · NW.js 启动文件识别修复**
+> **1.7.0 · Ren’Py 公共 MTool 启动支持**
 >
-> 首次扫描和导入时，可识别使用子目录运行时的 NW.js 游戏并推荐匹配的启动器。已入库的游戏可在详情页重新分析并保存修正后的启动配置。[完整变更](CHANGELOG.md)
+> Ren’Py 游戏使用公共 MTool 时，可按游戏 EXE 位数自动选用专用 Loader。[配置说明](docs/mtool-renpy.md) · [完整变更](CHANGELOG.md)
 
 ## 开始使用
 
@@ -50,7 +50,7 @@ butter-manager/
 └── data/                 # 游戏库、设置、恢复记录与 WebView2 用户资料
 ```
 
-**升级时关闭管理器，只替换 EXE，保留完整的 `data/`。** 1.6.16 沿用 schema 15，从 1.5.0–1.6.15 升级无需迁移。「设置 → 关于应用」显示版本和构建提交。[旧版升级与数据目录](docs/portable.md)
+**升级时关闭管理器，只替换 EXE，保留完整的 `data/`。** 1.7.0 沿用 schema 15，从 1.5.0–1.6.16 升级无需迁移。「设置 → 关于应用」显示版本和构建提交。[旧版升级与数据目录](docs/portable.md)
 
 迁移时先完成或撤回文件任务，再关闭程序并复制程序和游戏目录。游戏路径有变化时，在「设置 → 高级维护」预览并确认新旧根目录的映射。[便携迁移步骤](docs/portable.md)
 
@@ -86,15 +86,15 @@ butter-manager/
 
 ## 文档
 
-| 想了解什么       | 入口                                                                                                                                                       |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 安装、升级与迁移 | [Portable 与数据目录](docs/portable.md)                                                                                                                    |
-| 导入更新与回退   | [更新与恢复说明](docs/v0.3-implementation.md) · [人工关联记忆](docs/import-association-memory.md)                                                          |
-| 启动与翻译工具   | [EXE 参数](docs/launch-arguments.md) · [Bakin](docs/mtool-bakin.md) · [外置 MTool 翻译包](docs/mtool-external-translation.md) · [QSP](docs/qsp-support.md) |
-| 游戏整理         | [收藏、标签与批量操作](docs/library-organization.md) · [游戏库查重](docs/library-duplicates.md) · [随包 MTool 清理](docs/import-mtool-cleanup.md)          |
-| 存档支持         | [存档编辑器](docs/save-editor-lite.md) · [存档识别](docs/save-detection.md)                                                                                |
-| 开发与交付       | [云端开发](docs/cloud-development.md) · [贡献与测试](CONTRIBUTING.md)                                                                                      |
-| 版本与功能       | [更新记录](CHANGELOG.md) · [已交付功能](docs/roadmap.md) · [验证记录](docs/validation.md)                                                                  |
+| 想了解什么       | 入口                                                                                                                                                                                       |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 安装、升级与迁移 | [Portable 与数据目录](docs/portable.md)                                                                                                                                                    |
+| 导入更新与回退   | [更新与恢复说明](docs/v0.3-implementation.md) · [人工关联记忆](docs/import-association-memory.md)                                                                                          |
+| 启动与翻译工具   | [EXE 参数](docs/launch-arguments.md) · [Ren’Py](docs/mtool-renpy.md) · [Bakin](docs/mtool-bakin.md) · [外置 MTool 翻译包](docs/mtool-external-translation.md) · [QSP](docs/qsp-support.md) |
+| 游戏整理         | [收藏、标签与批量操作](docs/library-organization.md) · [游戏库查重](docs/library-duplicates.md) · [随包 MTool 清理](docs/import-mtool-cleanup.md)                                          |
+| 存档支持         | [存档编辑器](docs/save-editor-lite.md) · [存档识别](docs/save-detection.md)                                                                                                                |
+| 开发与交付       | [云端开发](docs/cloud-development.md) · [贡献与测试](CONTRIBUTING.md)                                                                                                                      |
+| 版本与功能       | [更新记录](CHANGELOG.md) · [已交付功能](docs/roadmap.md) · [验证记录](docs/validation.md)                                                                                                  |
 
 ## 开发
 

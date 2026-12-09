@@ -754,8 +754,12 @@ async fn preview_mtool_launch(
     loader: Option<String>,
     working_directory: String,
     mtool_strategy: Option<crate::domain::MToolStrategy>,
+    engine: Option<String>,
 ) -> CommandResult<MToolLaunchPreview> {
     let (mut game, settings) = with_db(&state, |db| Ok((db.game(&id)?, db.settings()?)))?;
+    if let Some(engine) = engine {
+        game.engine = engine;
+    }
     if let Some(strategy) = mtool_strategy {
         game.mtool_strategy = strategy;
     }

@@ -130,7 +130,7 @@ export type LaunchConfiguration = Pick<
   | 'external_player'
   | 'mtool_target_exe'
   | 'mtool_loader'
-> & { launch_arguments?: string | null; mtool_strategy?: MToolStrategy | null };
+> & { engine?: string; launch_arguments?: string | null; mtool_strategy?: MToolStrategy | null };
 
 export type GameEdit = Pick<
   Game,

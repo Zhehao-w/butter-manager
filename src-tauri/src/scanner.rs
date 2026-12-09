@@ -419,6 +419,7 @@ pub fn analyze_game_controlled(
                 || candidate.bats.iter().any(|bat| bat.recipe.is_some())
                 || game.launch_type == "MTOOL";
             candidate.recommended_launch = Some(crate::domain::LaunchConfiguration {
+                engine: None,
                 mtool_strategy: Some(strategy),
                 main_executable: Some(exe.clone()),
                 working_directory: working,

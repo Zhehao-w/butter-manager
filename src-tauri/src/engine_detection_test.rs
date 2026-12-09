@@ -173,6 +173,81 @@ fn trusted_html_and_declared_exe_improve_recommendations_without_changing_select
 }
 
 #[test]
+fn nw_packages_prefer_the_forwarding_launcher_over_tools_and_the_internal_runtime() {
+    for (core, engine, launcher, runtime_markers) in [
+        (
+            "rmmz_core.js",
+            "RPG Maker MZ",
+            "Play.exe",
+            "nw.exe\0Runtime not found: runtime\\%s\nCheck the installation.\0",
+        ),
+        (
+            "rpg_core.js",
+            "RPG Maker MV",
+            "星の旅.exe",
+            "runtime/nw.exe\0",
+        ),
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let tool = "A-Graphics Options.exe";
+        write(root, tool, b"MZ\0ShellExecuteW\0runtime\\nw.exe\0");
+        write(root, "A-Save Folder.exe", b"MZ\0ShellExecuteW\0www\\save\0");
+        let launcher_bytes = [
+            b"MZ\0CreateProcessW\0".to_vec(),
+            runtime_markers
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes)
+                .collect(),
+        ]
+        .concat();
+        write(root, launcher, &launcher_bytes);
+        write(root, "runtime/nw.exe", b"runtime");
+        write(root, "runtime/nw.dll", b"runtime library");
+        write(
+            root,
+            "runtime/package.json",
+            br#"{"main":"www/index.html"}"#,
+        );
+        write(root, "runtime/www/index.html", b"fixture");
+        write(root, &format!("runtime/www/js/{core}"), b"fixture");
+
+        for analysis in [
+            scanner::analyze_quick_controlled(root, &|| false, &|_| {}).unwrap(),
+            scanner::analyze_directory(root).unwrap(),
+        ] {
+            assert_eq!(analysis.engine, engine);
+            assert_eq!(analysis.executables[0].relative_path, launcher);
+            assert_eq!(analysis.working_directory, ".");
+        }
+        let mut game = crate::maintenance::tests::fixture_game(root);
+        game.engine = "Unknown".into();
+        game.main_executable = Some(tool.into());
+        let detail = scanner::analyze_game_controlled(&game, &|| false, &|_| {}).unwrap();
+        assert_eq!(detail.engine, engine);
+        assert_eq!(
+            detail
+                .recommended_launch
+                .unwrap()
+                .main_executable
+                .as_deref(),
+            Some(launcher)
+        );
+
+        write(root, "Second launcher.exe", &launcher_bytes);
+        let ambiguous = scanner::analyze_directory(root).unwrap();
+        assert_eq!(
+            ambiguous.executables[0].relative_path.replace('\\', "/"),
+            "runtime/nw.exe"
+        );
+        assert_eq!(ambiguous.working_directory, "runtime");
+        fs::remove_file(root.join("runtime/www/index.html")).unwrap();
+        let incomplete = scanner::analyze_directory(root).unwrap();
+        assert_eq!(incomplete.executables[0].relative_path, tool);
+    }
+}
+
+#[test]
 fn large_html_reads_bounded_tail_and_explicit_html_does_not_recommend_guides() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();

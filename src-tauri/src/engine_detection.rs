@@ -10,11 +10,13 @@ use std::{
 const CONFIG_LIMIT: usize = 64 * 1024;
 const HTML_LIMIT: usize = 128 * 1024;
 const INDEX_LIMIT: usize = 1024 * 1024;
+const LAUNCHER_PREFIX_LIMIT: usize = 128 * 1024;
 
 #[derive(Clone, Default)]
 pub(crate) struct Evidence {
     pub engines: BTreeSet<&'static str>,
     pub main: Option<String>,
+    pub nw_package: bool,
 }
 impl Evidence {
     pub fn engine(&self) -> String {
@@ -243,6 +245,12 @@ pub(crate) fn quick(base: &Path, names: &HashSet<String>) -> Evidence {
             {
                 result.main = Some(main.into());
             }
+            result.nw_package = names.contains("nw.exe")
+                && names.contains("nw.dll")
+                && html_extension(main)
+                && file(base, main)
+                && file(base, "nw.exe")
+                && file(base, "nw.dll");
         }
     }
     if result.engines.contains("RPG Maker (legacy)") && file(base, "Game.exe") {
@@ -277,8 +285,7 @@ pub(crate) fn for_executable(
     {
         evidence.engines.insert("Godot");
     }
-    if (filename.to_ascii_lowercase().ends_with(".html")
-        || filename.to_ascii_lowercase().ends_with(".htm"))
+    if html_extension(filename)
         && evidence.engines.is_empty()
         && bytes(base, filename, HTML_LIMIT, true)
             .is_some_and(|b| html_document(&String::from_utf8_lossy(&b)))
@@ -287,6 +294,40 @@ pub(crate) fn for_executable(
         evidence.engines.insert("HTML");
     }
     evidence
+}
+
+fn html_extension(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("html") || ext.eq_ignore_ascii_case("htm"))
+}
+
+/// Distinguish a process launcher from tools that only mention the packaged runtime.
+pub(crate) fn launches_nw_runtime(root: &Path, executable: &str, runtime_directory: &str) -> bool {
+    let Some(prefix) = bounded_prefix(root, executable, LAUNCHER_PREFIX_LIMIT) else {
+        return false;
+    };
+    if !prefix.starts_with(b"MZ")
+        || !prefix
+            .windows(b"CreateProcess".len())
+            .any(|chunk| chunk == b"CreateProcess")
+    {
+        return false;
+    }
+    let contains = |text: &str| {
+        let utf16: Vec<_> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        prefix
+            .windows(text.len())
+            .any(|chunk| chunk.eq_ignore_ascii_case(text.as_bytes()))
+            || prefix
+                .windows(utf16.len())
+                .any(|chunk| chunk.eq_ignore_ascii_case(&utf16))
+    };
+    ['\\', '/'].into_iter().any(|slash| {
+        contains(&format!("{runtime_directory}{slash}nw.exe\0"))
+            // A launcher can embed its path template in a longer diagnostic string.
+            || (contains(&format!("{runtime_directory}{slash}%s")) && contains("nw.exe\0"))
+    })
 }
 
 pub(crate) fn html_engine(base: &Path, filename: &str) -> Option<&'static str> {

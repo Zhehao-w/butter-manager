@@ -5,6 +5,9 @@ use std::process::Command;
 
 /// A one-time launch keeps the library identity and directory; it never saves the draft.
 pub fn with_configuration(mut game: Game, config: LaunchConfiguration) -> Game {
+    if let Some(engine) = config.engine {
+        game.engine = engine;
+    }
     if let Some(arguments) = config.launch_arguments {
         game.launch_arguments = arguments;
     }
@@ -660,6 +663,7 @@ mod tests {
             let draft = with_configuration(
                 saved.clone(),
                 LaunchConfiguration {
+                    engine: Some("Ren'Py".into()),
                     mtool_strategy: None,
                     launch_type: mode.into(),
                     main_executable: Some(
@@ -682,6 +686,7 @@ mod tests {
                 },
             );
             assert_eq!(draft.id, saved.id);
+            assert_eq!(draft.engine, "Ren'Py");
             assert_eq!(draft.install_path, saved.install_path);
             assert_eq!(draft.display_title, saved.display_title);
             assert_eq!(draft.aliases, saved.aliases);
@@ -736,6 +741,7 @@ mod tests {
             assert!(crate::paths::working_directory(&game_root, "../shared").is_err());
             // The same history callback used after a successful launch returns persisted config.
             let recorded = db.record_launch(&draft.id).unwrap();
+            assert_eq!(recorded.engine, saved.engine);
             assert_eq!(recorded.main_executable, saved.main_executable);
             assert_eq!(recorded.working_directory, saved.working_directory);
             assert_eq!(recorded.launch_type, saved.launch_type);
@@ -888,6 +894,7 @@ mod tests {
         game.working_directory = "data".into();
         let saved = game.clone();
         let mut configuration = crate::domain::LaunchConfiguration {
+            engine: None,
             launch_type: game.launch_type.clone(),
             main_executable: game.main_executable.clone(),
             working_directory: game.working_directory.clone(),
@@ -964,6 +971,7 @@ mod tests {
         let game = with_configuration(
             db.game(&id).unwrap(),
             LaunchConfiguration {
+                engine: None,
                 mtool_strategy: None,
                 launch_type: "DIRECT".into(),
                 main_executable: Some("missing.exe".into()),

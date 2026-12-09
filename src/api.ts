@@ -129,6 +129,7 @@ export const api = {
     loader: string | null,
     workingDirectory: string,
     mtoolStrategy?: MToolStrategy,
+    engine?: string,
   ) =>
     invoke<MToolLaunchPreview>('preview_mtool_launch', {
       id,
@@ -136,6 +137,7 @@ export const api = {
       loader,
       workingDirectory,
       mtoolStrategy,
+      engine,
     }),
   startLibraryCheck: () => invoke<string>('start_library_check'),
   startDuplicateCheck: () => invoke<string>('start_duplicate_check'),

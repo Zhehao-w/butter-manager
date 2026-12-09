@@ -180,6 +180,8 @@ impl Game {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LaunchConfiguration {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<String>,
     #[serde(default)]
     pub mtool_strategy: Option<MToolStrategy>,
     pub main_executable: Option<String>,

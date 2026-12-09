@@ -2998,6 +2998,7 @@ describe('iteration interactions', () => {
       fireEvent.click(within(detail).getByRole('button', { name: '启动' }));
       await within(detail).findByText('启动请求已发送。');
       expect(api.play).toHaveBeenCalledWith(game.id, {
+        engine: mode === 'EXTERNAL_PLAYER' ? 'QSP' : game.engine,
         launch_arguments: '',
         launch_type: mode,
         mtool_strategy: 'INJECT',
@@ -3523,18 +3524,22 @@ describe('iteration interactions', () => {
     },
   );
 
-  it('uses shared MTool and the selected game EXE with automatic loader instead of duplicate target fields', async () => {
+  it('uses the draft engine and selected EXE for automatic MTool preview and temporary launch', async () => {
     vi.mocked(api.settings).mockResolvedValue({ ...config, mtool_root: 'D:/Tools/MTool' });
-    vi.mocked(api.previewMtoolLaunch).mockResolvedValue({
-      shared_root: 'D:/Tools/MTool',
-      target_exe: game.main_executable!,
-      architecture: 'x86',
-      loader: 'loaders/mzHook32.dll',
-      runtime: 'MTool.exe',
-      working_directory: game.install_path,
-    });
+    vi.mocked(api.play).mockResolvedValue({ ...game, play_status: 'PLAYING' });
+    vi.mocked(api.previewMtoolLaunch).mockImplementation(
+      async (_, executable, _loader, _directory, _strategy, engine) => ({
+        shared_root: 'D:/Tools/MTool',
+        target_exe: executable!,
+        architecture: 'x86',
+        loader: engine === "Ren'Py" ? 'loaders/PythonHook.dll' : 'loaders/mzHook32.dll',
+        runtime: 'MTool.exe',
+        working_directory: game.install_path,
+      }),
+    );
     vi.mocked(api.saveGame).mockResolvedValue({
       ...game,
+      engine: "Ren'Py",
       launch_type: 'MTOOL',
       mtool_target_exe: game.main_executable,
     });
@@ -3566,13 +3571,37 @@ describe('iteration interactions', () => {
         null,
         '.',
         'INJECT',
+        game.engine,
       ),
     );
     await within(detail).findByText('32 位 · mzHook32.dll', { selector: '[role="status"]' });
+    showDetailTab('基础信息');
+    fireEvent.change(within(detail).getByRole('combobox', { name: '游戏引擎' }), {
+      target: { value: "Ren'Py" },
+    });
+    showDetailTab('启动配置');
+    await within(detail).findByText('32 位 · PythonHook.dll', { selector: '[role="status"]' });
+    expect(api.previewMtoolLaunch).toHaveBeenLastCalledWith(
+      game.id,
+      game.main_executable,
+      null,
+      '.',
+      'INJECT',
+      "Ren'Py",
+    );
+    fireEvent.click(within(detail).getByRole('button', { name: '启动' }));
+    await within(detail).findByText('启动请求已发送。');
+    expect(api.play).toHaveBeenCalledWith(
+      game.id,
+      expect.objectContaining({ engine: "Ren'Py", launch_type: 'MTOOL', mtool_loader: null }),
+    );
+    expect(api.saveGame).not.toHaveBeenCalled();
+    await waitForEnabledButton('保存资料', within(detail));
     fireEvent.click(within(detail).getByRole('button', { name: '保存资料' }));
     await waitFor(() =>
       expect(api.saveGame).toHaveBeenCalledWith(
         expect.objectContaining({
+          engine: "Ren'Py",
           launch_type: 'MTOOL',
           main_executable: game.main_executable,
           mtool_target_exe: game.main_executable,
@@ -3581,7 +3610,6 @@ describe('iteration interactions', () => {
         }),
       ),
     );
-    expect(api.play).not.toHaveBeenCalled();
   });
 
   it.each(['save', 'temporary'])(
@@ -3619,6 +3647,7 @@ describe('iteration interactions', () => {
           null,
           '.',
           'BAKIN',
+          game.engine,
         ),
       );
       await within(detail).findByText('BakinLauncher.exe · 游戏根目录');

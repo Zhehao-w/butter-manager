@@ -12,6 +12,7 @@ const loaderOptions = [
 
 export function MToolConfiguration({
   id,
+  engine,
   executable,
   loader,
   workingDirectory,
@@ -22,6 +23,7 @@ export function MToolConfiguration({
   disabled = false,
 }: {
   id: string;
+  engine: string;
   executable: string | null;
   loader: string | null;
   workingDirectory: string;
@@ -46,7 +48,7 @@ export function MToolConfiguration({
     setLoading(true);
     const timer = setTimeout(() => {
       void api
-        .previewMtoolLaunch(id, executable, loader, workingDirectory, strategy)
+        .previewMtoolLaunch(id, executable, loader, workingDirectory, strategy, engine)
         .then((result) => {
           if (!stale) setPreview(result);
         })
@@ -61,7 +63,7 @@ export function MToolConfiguration({
       stale = true;
       clearTimeout(timer);
     };
-  }, [id, executable, loader, workingDirectory, settings, strategy]);
+  }, [id, engine, executable, loader, workingDirectory, settings, strategy]);
   const custom = !!loader && !loaderOptions.some(({ path }) => path === loader);
   return (
     <>

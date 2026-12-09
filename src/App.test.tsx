@@ -3545,10 +3545,20 @@ describe('iteration interactions', () => {
     });
     expect(within(detail).getByText('D:/Tools/MTool\\MTool.exe')).toBeTruthy();
     expect(within(detail).queryByRole('textbox', { name: 'MTool target EXE' })).toBeNull();
+    const loader = within(detail).getByRole<HTMLSelectElement>('combobox', {
+      name: 'MTool loader 选择',
+    });
+    expect(loader.value).toBe('');
     expect(
-      (within(detail).getByRole('combobox', { name: 'MTool loader 选择' }) as HTMLSelectElement)
-        .value,
-    ).toBe('');
+      within(loader).getByRole<HTMLOptionElement>('option', {
+        name: 'Ren’Py 32 位 · PythonHook.dll',
+      }).value,
+    ).toBe('loaders/PythonHook.dll');
+    expect(
+      within(loader).getByRole<HTMLOptionElement>('option', {
+        name: 'Ren’Py 64 位 · PythonHook64.dll',
+      }).value,
+    ).toBe('loaders/PythonHook64.dll');
     await waitFor(() =>
       expect(api.previewMtoolLaunch).toHaveBeenCalledWith(
         game.id,

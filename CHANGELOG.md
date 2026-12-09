@@ -1,5 +1,12 @@
 # 变更记录
 
+## 1.7.0 · Ren’Py 公共 MTool 启动支持
+
+- Ren’Py 游戏使用公共 MTool 启动且 Loader 设为自动时，按游戏 EXE 位数选择 Ren’Py 专用 Loader。详情预览、调试预览和实际启动使用同一选择规则。
+- 启动配置可手动选择 Ren’Py 的 32 位或 64 位 Loader。已有手选配置继续优先，缺少所选 Loader 时显示清楚的文件名。
+
+1.7.0 沿用 schema 15。升级时关闭管理器，替换 EXE 并保留完整的 `data/`。
+
 ## 1.6.16 · NW.js 启动文件识别修复
 
 - 首次扫描和导入 RPG Maker MV / MZ 与 TyranoScript 游戏时，识别运行时位于子目录的 NW.js 打包结构，优先推荐与该运行时匹配的外层启动器。

@@ -241,10 +241,13 @@ fn mtool_files(
         let launcher = bakin_launcher_file(settings)?;
         (launcher, None)
     } else {
-        let loader = resolve_loader(&target_file, game.mtool_loader.as_deref())?;
+        let loader = resolve_loader(game, &target_file)?;
+        let loader_file = contained_file(root, &loader, "dll").map_err(|error| {
+            Error::Validation(format!("公共 MTool Loader {loader} 不可用：{error}"))
+        })?;
         (
             contained_file(root, &settings.mtool_injector, "exe")?,
-            Some(contained_file(root, &loader, "dll")?),
+            Some(loader_file),
         )
     };
     Ok((
@@ -266,15 +269,20 @@ fn mtool_working_directory(game: &Game) -> Result<std::path::PathBuf> {
     )
 }
 
-fn resolve_loader(target: &Path, configured: Option<&str>) -> Result<String> {
-    if let Some(loader) = configured {
-        return Ok(loader.into());
+fn resolve_loader(game: &Game, target: &Path) -> Result<String> {
+    if let Some(loader) = &game.mtool_loader {
+        return Ok(loader.clone());
     }
-    match crate::scanner::architecture(target).as_str() {
-        "x86" => Ok("loaders/mzHook32.dll".into()),
-        "x64" => Ok("loaders/mzHook.dll".into()),
+    match (
+        game.engine.as_str(),
+        crate::scanner::architecture(target).as_str(),
+    ) {
+        ("Ren'Py", "x86") => Ok("loaders/PythonHook.dll".into()),
+        ("Ren'Py", "x64") => Ok("loaders/PythonHook64.dll".into()),
+        (_, "x86") => Ok("loaders/mzHook32.dll".into()),
+        (_, "x64") => Ok("loaders/mzHook.dll".into()),
         _ => Err(Error::Validation(
-            "无法自动判断游戏位数，请在详情中选择 32 位或 64 位 loader".into(),
+            "无法自动选择游戏的 Loader，请在详情中选择对应引擎和位数的 Loader".into(),
         )),
     }
 }
@@ -290,7 +298,7 @@ pub fn preview_mtool(game: &Game, settings: &Settings) -> Result<MToolLaunchPrev
     let loader = if game.mtool_strategy == crate::domain::MToolStrategy::Bakin {
         String::new()
     } else {
-        resolve_loader(&file, game.mtool_loader.as_deref())?
+        resolve_loader(game, &file)?
     };
     let work = mtool_working_directory(game)?;
     Ok(MToolLaunchPreview {
@@ -772,7 +780,7 @@ mod tests {
     }
 
     #[test]
-    fn automatic_loader_and_commands_follow_game_architecture_and_only_use_shared_tools() {
+    fn automatic_loader_and_commands_follow_engine_and_architecture_and_only_use_shared_tools() {
         let temp = tempfile::tempdir().unwrap();
         let root = dunce::canonicalize(temp.path()).unwrap();
         let tool = root.join("shared tools");
@@ -783,6 +791,8 @@ mod tests {
             tool.join("loaders/inject.exe"),
             tool.join("loaders/mzHook32.dll"),
             tool.join("loaders/mzHook.dll"),
+            tool.join("loaders/PythonHook.dll"),
+            tool.join("loaders/PythonHook64.dll"),
             tool.join("MTool.exe"),
             game_dir.join("Tool/loaders/mzHook32.dll"),
         ] {
@@ -797,10 +807,13 @@ mod tests {
         let mut game = crate::maintenance::tests::fixture_game(&game_dir);
         game.launch_type = "MTOOL".into();
         game.main_executable = Some("任意游戏.exe".into());
-        for (machine, expected, arch) in [
-            (0x14c, "loaders/mzHook32.dll", "x86"),
-            (0x8664, "loaders/mzHook.dll", "x64"),
+        for (engine, machine, expected, arch) in [
+            ("RPG Maker MZ", 0x14c, "loaders/mzHook32.dll", "x86"),
+            ("RPG Maker MZ", 0x8664, "loaders/mzHook.dll", "x64"),
+            ("Ren'Py", 0x14c, "loaders/PythonHook.dll", "x86"),
+            ("Ren'Py", 0x8664, "loaders/PythonHook64.dll", "x64"),
         ] {
+            game.engine = engine.into();
             write_pe(&game_dir.join("任意游戏.exe"), machine);
             let preview = preview_mtool(&game, &settings).unwrap();
             assert_eq!(preview.loader, expected);
@@ -828,6 +841,12 @@ mod tests {
             );
             assert_eq!(runtime.get_current_dir(), Some(tool.as_path()));
         }
+        std::fs::remove_file(tool.join("loaders/PythonHook64.dll")).unwrap();
+        assert!(preview_mtool(&game, &settings)
+            .unwrap_err()
+            .to_string()
+            .contains("PythonHook64.dll"));
+        assert!(mtool_commands(&game, &settings).is_err());
         write_pe(&game_dir.join("任意游戏.exe"), 0xaa64);
         assert!(preview_mtool(&game, &settings).is_err());
         game.mtool_loader = Some("loaders/mzHook32.dll".into());

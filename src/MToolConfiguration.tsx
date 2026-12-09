@@ -3,6 +3,13 @@ import { api } from './api';
 import { MToolStrategyField } from './MToolStrategyField';
 import type { MToolLaunchPreview, MToolStrategy, Settings } from './types';
 
+const loaderOptions = [
+  { path: 'loaders/mzHook32.dll', label: '32 位 · mzHook32.dll' },
+  { path: 'loaders/mzHook.dll', label: '64 位 · mzHook.dll' },
+  { path: 'loaders/PythonHook.dll', label: 'Ren’Py 32 位 · PythonHook.dll' },
+  { path: 'loaders/PythonHook64.dll', label: 'Ren’Py 64 位 · PythonHook64.dll' },
+];
+
 export function MToolConfiguration({
   id,
   executable,
@@ -55,7 +62,7 @@ export function MToolConfiguration({
       clearTimeout(timer);
     };
   }, [id, executable, loader, workingDirectory, settings, strategy]);
-  const custom = !!loader && !['loaders/mzHook.dll', 'loaders/mzHook32.dll'].includes(loader);
+  const custom = !!loader && !loaderOptions.some(({ path }) => path === loader);
   return (
     <>
       <div className="full launch-tool-info">
@@ -77,8 +84,11 @@ export function MToolConfiguration({
             onChange={(event) => onLoader(event.target.value || null)}
           >
             <option value="">自动识别（推荐）</option>
-            <option value="loaders/mzHook32.dll">32 位 · mzHook32.dll</option>
-            <option value="loaders/mzHook.dll">64 位 · mzHook.dll</option>
+            {loaderOptions.map(({ path, label }) => (
+              <option key={path} value={path}>
+                {label}
+              </option>
+            ))}
             {custom && <option value={loader!}>保留旧配置 · {loader}</option>}
           </select>
         </label>

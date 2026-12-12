@@ -20,6 +20,7 @@ export function canSelectScanCandidate(candidate: ScanCandidate, choice?: ScanCh
   if (candidate.registered_id) return false;
   const exe = choice?.exe === undefined ? suggestedPlayer(candidate) : choice.exe;
   const qsp = choice?.external_player ?? qspConfig(candidate);
+  if (!qsp && !exe && candidate.executables.length > 1) return false;
   return (
     (candidate.status === 'ready' ||
       (candidate.status === 'incomplete' && !!exe) ||

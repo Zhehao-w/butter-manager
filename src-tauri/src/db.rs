@@ -578,7 +578,14 @@ impl Database {
                 "DIRECT"
             };
             let work = if mtool { "." } else { &entry.working_directory };
-            let source = if planned.is_some() {
+            let source = if planned.is_some()
+                || (entry.external_player.is_none()
+                    && entry.executable.as_deref()
+                        != candidate
+                            .executables
+                            .first()
+                            .map(|e| e.relative_path.as_str()))
+            {
                 "manual"
             } else {
                 "detected"
@@ -635,6 +642,9 @@ impl Database {
             .filter(|c| c.status == "ready")
             .filter_map(|c| Some((c.registered_id.as_ref()?, c)))
             .collect();
+        if ready.is_empty() {
+            return Ok(vec![]);
+        }
         let games = self.games_by_ids(&ready.keys().map(|id| (*id).clone()).collect::<Vec<_>>())?;
         let manual = self
             .connection

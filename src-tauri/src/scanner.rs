@@ -78,7 +78,17 @@ pub(crate) fn helper(name: &str) -> bool {
                     | "helper"
             )
         })
-        || stem == "crash"
+        || [
+            "crash",
+            "unins",
+            "setup32",
+            "setup64",
+            "uninstall32",
+            "uninstall64",
+            "inject32",
+            "inject64",
+        ]
+        .contains(&stem.as_ref())
 }
 
 pub(crate) fn excluded_name(name: &str) -> bool {
@@ -409,7 +419,6 @@ pub fn analyze_game_controlled(
     }
     if candidate.qsp.is_none() && candidate.status == "ready" {
         let ambiguous = preferred.is_none()
-            && candidate.engine == "Unknown"
             && candidate.executables.len() > 1
             && candidate.executables[0].score == candidate.executables[1].score;
         let mut executable = if let Some(file) = preferred {
@@ -833,35 +842,6 @@ fn analyze_inner<'a>(
             candidate.executables.push(html);
         }
     }
-    // Bakin's packaged player is a resource, never a root launcher recommendation.
-    for executable in &mut candidate.executables {
-        if stopped() {
-            break;
-        }
-        let file = root.join(crate::paths::relative_path(&executable.relative_path)?);
-        let directory = file.parent().unwrap_or(&root);
-        if let Some(names) = signals.get(directory) {
-            let sole = names
-                .iter()
-                .filter(|name| name.ends_with(".exe") && !helper(name))
-                .count()
-                == 1;
-            if inspect_files
-                && !stopped()
-                && crate::engine_detection::bakin_launcher(
-                    directory,
-                    file.file_name().and_then(|n| n.to_str()).unwrap_or(""),
-                    sole,
-                )
-            {
-                executable.score += 100;
-                let detected = executable_evidence
-                    .entry(executable.relative_path.clone())
-                    .or_insert_with(|| evidence.get(directory).cloned().unwrap_or_default());
-                detected.engines.insert("RPG Developer Bakin");
-            }
-        }
-    }
     let title = candidate.suggested_title.to_lowercase();
     for executable in &mut candidate.executables {
         if stopped() {
@@ -890,6 +870,15 @@ fn analyze_inner<'a>(
                         base.clone(),
                     )
                 });
+            if inspect_files
+                && base.bakin_package
+                && base.main.is_none()
+                && filename.to_ascii_lowercase().ends_with(".exe")
+                && crate::engine_detection::bakin_launcher(directory, filename)
+            {
+                detected.engines.insert("RPG Developer Bakin");
+                detected.main = Some(filename.into());
+            }
             if let Some((runtime, package)) = nw_package {
                 if nw_launcher.as_deref() == Some(executable.relative_path.as_str())
                     || (directory == runtime && filename.eq_ignore_ascii_case("nw.exe"))

@@ -1,25 +1,19 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { directoryTime, scanResults, suggestedMtoolStrategy } from './scan';
+import { makeCandidate } from './testing/fixtures';
+import { suggestedPlayer } from './qsp';
+import { canSelectScanCandidate, directoryTime, scanResults, suggestedMtoolStrategy } from './scan';
 import type { ScanCandidate } from './types';
 
-const candidate = (folder: string, modified: number | null, registered = false): ScanCandidate => ({
-  install_path: `E:\\Butter\\${folder}`,
-  directory_modified_ms: modified,
-  suggested_title: '建议标题',
-  engine: 'Unity',
-  executables: [],
-  bats: [],
-  bundled_tool: false,
-  warnings: [],
-  registered_id: registered ? folder : null,
-  suggested_version: 'v1.2',
-  version_source: 'folder_name',
-  working_directory: '.',
-  status: 'ready',
-  entries_scanned: 1,
-  elapsed_ms: 0,
-});
+const candidate = (folder: string, modified: number | null, registered = false): ScanCandidate =>
+  makeCandidate({
+    install_path: 'E:\\Butter\\' + folder,
+    directory_modified_ms: modified,
+    suggested_title: '建议标题',
+    engine: 'Unity',
+    executables: [],
+    registered_id: registered ? folder : null,
+  });
 const names = (values: ScanCandidate[]) =>
   values.map((value) => value.install_path.split('\\').pop());
 
@@ -70,6 +64,16 @@ describe('scan result search and sorting', () => {
 
 it('uses matching Bakin BAT strategy without replacing the analyzed target and rejects conflicting evidence', () => {
   const c = candidate('Game', 0);
+  c.executables = ['Game.exe', 'Other.exe'].map((relative_path) => ({
+    relative_path,
+    architecture: 'Unknown',
+    score: 100,
+    size_bytes: 0,
+    modified_ms: 0,
+  }));
+  expect(suggestedPlayer(c)).toBeNull();
+  expect(canSelectScanCandidate(c)).toBe(false);
+  expect(canSelectScanCandidate(c, { exe: 'Game.exe' })).toBe(true);
   const recipe = {
     mtool_strategy: 'BAKIN' as const,
     target_exe: 'bin/Game.exe',

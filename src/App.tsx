@@ -166,10 +166,10 @@ function LaunchButton({
 
 export default function App() {
   const [compactTools, setCompactTools] = useState(
-    () => window.matchMedia?.('(max-width: 1080px)').matches ?? false,
+    () => window.matchMedia?.('(max-width: 1150px)').matches ?? false,
   );
   useEffect(() => {
-    const media = window.matchMedia?.('(max-width: 1080px)');
+    const media = window.matchMedia?.('(max-width: 1150px)');
     const resize = () => setCompactTools(media.matches);
     media?.addEventListener?.('change', resize);
     return () => media?.removeEventListener?.('change', resize);
@@ -3208,7 +3208,7 @@ function GameDetail({
         ((draft.engine === "Ren'Py" || analysis.engine === "Ren'Py") &&
           baseline.saves === game.save_paths.join('\n')));
     if (fillSaves) setSaves([...existing, ...additions].join('\n'));
-    if (analysis.review_launch && recommendation) {
+    if ((analysis.review_launch || launchChanged) && recommendation) {
       setMessage('已保留手动启动配置，可在「启动配置」中查看推荐。');
     } else if (recommendation) {
       useAnalysisConfiguration();
@@ -3230,23 +3230,10 @@ function GameDetail({
   const launchCheck =
     !launchChanged || pathCheck?.state === 'missing_directory' ? pathCheck : undefined;
   const dirty =
-    (
-      [
-        'canonical_title',
-        'display_title',
-        'current_version',
-        'engine',
-        'main_executable',
-        'working_directory',
-        'launch_arguments',
-        'launch_type',
-        'mtool_target_exe',
-        'mtool_loader',
-        'mtool_strategy',
-      ] as const
-    ).some((key) => draft[key] !== game[key]) ||
-    JSON.stringify(draft.external_player ?? null) !==
-      JSON.stringify(game.external_player ?? null) ||
+    launchChanged ||
+    (['canonical_title', 'display_title', 'current_version', 'engine'] as const).some(
+      (key) => draft[key] !== game[key],
+    ) ||
     !!tagInput.trim() ||
     JSON.stringify(draft.tags ?? []) !== JSON.stringify(game.tags) ||
     aliases !== game.aliases.join('\n') ||

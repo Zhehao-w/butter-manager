@@ -15,10 +15,11 @@ export const qspConfig = (candidate: ScanCandidate): ExternalPlayer | null =>
           : null,
       )
     : null;
-export const suggestedPlayer = (candidate: ScanCandidate): string | null =>
-  candidate.qsp
-    ? candidate.qsp.recommended_player
-    : candidate.executables[0]?.relative_path || null;
+export function suggestedPlayer(candidate: ScanCandidate): string | null {
+  if (candidate.qsp) return candidate.qsp.recommended_player;
+  const [first, second] = candidate.executables;
+  return first && first.score !== second?.score ? first.relative_path : null;
+}
 export const launchLabel = (game: Game): string =>
   game.launch_type === 'EXTERNAL_PLAYER'
     ? 'QSP 播放器'

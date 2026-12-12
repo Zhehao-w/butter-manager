@@ -2146,7 +2146,7 @@ button {
 }
 .import-compact-facts {
   display: grid;
-  grid-template-columns: minmax(70px, 0.6fr) minmax(100px, 0.8fr) repeat(2, minmax(0, 1.3fr));
+  grid-template-columns: minmax(125px, 0.85fr) minmax(100px, 0.8fr) repeat(2, minmax(0, 1.2fr));
   gap: 6px 14px;
   font-size: 12px;
   margin-bottom: 8px;
@@ -5440,6 +5440,8 @@ textarea {
   list-style: none;
 }
 .import-review-items > li {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 92px;
   padding: 10px 14px;
   border-radius: 12px;
   overflow-wrap: anywhere;
@@ -5451,6 +5453,7 @@ textarea {
   gap: 12px;
 }
 .import-review-heading strong {
+  flex: 1;
   min-width: 0;
   font-size: 14px;
 }

@@ -1,5 +1,6 @@
+import { pathKey } from './paths';
 import { MtoolCleanupStatus } from './ImportHistory';
-import { launchFileKind, displayVersion } from './library';
+import { updateHint, launchFileKind, displayVersion } from './library';
 import type { ImportPlan } from './types';
 import { Modal } from './ui';
 
@@ -111,19 +112,25 @@ export function ImportPlanReview({
             const updating = !!update || !!selection.existing_id;
             const version = displayVersion(selection.version);
             const oldVersion = update ? displayVersion(update.old_version) : version;
+            const hint = update && updateHint(selection.version, update.old_version);
             const launchArguments = selection.launch_arguments ?? update?.old?.launch_arguments;
-            const executable = selection.executable.replaceAll('\\', '/').toLowerCase();
+            const executable = pathKey(selection.executable);
             const recyclesBatch =
               !selection.mtool &&
-              executable.endsWith('.bat') &&
+              launchFileKind(executable) === 'bat' &&
               item.mtool_cleanup?.targets.some(({ path }) => {
-                const target = path.replaceAll('\\', '/').toLowerCase();
+                const target = pathKey(path);
                 return executable === target || executable.startsWith(`${target}/`);
               });
             return (
               <li key={selection.source} className="panel">
                 <div className="import-review-heading">
                   <strong>{selection.title}</strong>
+                  {hint && (
+                    <span className="mode" data-import-status="same">
+                      {hint}
+                    </span>
+                  )}
                   <span className="mode" data-import-status={updating ? 'update' : 'new'}>
                     {updating ? '更新' : '新增'}
                   </span>

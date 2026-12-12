@@ -85,3 +85,27 @@ export function launchFileKind(value: string | null) {
 
 export const launchFileParent = (file: string | null) =>
   file?.replaceAll('\\', '/').split('/').slice(0, -1).join('/') || '.';
+
+const versionKey = (value: string) =>
+  value
+    .normalize('NFKC')
+    .trim()
+    .toLowerCase()
+    .replace(/^(?:version|ver|v)[. _-]*(?=\d)/, '');
+const unknownVersion = (key: string) => ['', '-', 'unknown', '未知', '未识别'].includes(key);
+
+// Do not infer an ordering for chapters, dates with suffixes or edition labels.
+export function updateHint(incoming: string, installed: string) {
+  const next = versionKey(incoming),
+    old = versionKey(installed);
+  if (unknownVersion(next) || unknownVersion(old)) return '版本未知';
+  if (next === old) return '同版本';
+  if (![next, old].every((key) => /^\d+(?:\.\d+)*$/.test(key))) return '';
+  const a = next.split('.').map(Number),
+    b = old.split('.').map(Number);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const diff = (a[i] ?? 0) - (b[i] ?? 0);
+    if (diff) return diff < 0 ? '版本降低' : '';
+  }
+  return '';
+}

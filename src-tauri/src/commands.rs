@@ -171,6 +171,7 @@ async fn preview_renpy_appdata(
         let game = database.game(&id).map_err(|e| e.to_string())?;
         let games = database.games().map_err(|e| e.to_string())?;
         let settings = database.settings().map_err(|e| e.to_string())?;
+        drop(database);
         let result = std::env::var_os("APPDATA")
             .ok_or_else(|| Error::Validation("无法定位 APPDATA 目录".into()))
             .and_then(|appdata| {

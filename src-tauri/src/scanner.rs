@@ -894,6 +894,7 @@ fn analyze_inner<'a>(
                 if nw_launcher.as_deref() == Some(executable.relative_path.as_str())
                     || (directory == runtime && filename.eq_ignore_ascii_case("nw.exe"))
                 {
+                    detected.nw_package = true;
                     detected.engines.extend(&package.engines);
                     detected.main = Some(filename.into());
                 }

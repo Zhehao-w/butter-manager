@@ -31,6 +31,20 @@ const categories: Record<string, string> = {
 const saveValueText = (value: SaveValue) =>
   Array.isArray(value) ? value.join('\n') : value === null ? 'null none' : String(value);
 
+function highlight(text: string, needle: string) {
+  if (!needle) return text;
+  const index = text.toLocaleLowerCase().indexOf(needle);
+  if (index < 0) return text;
+  const end = index + needle.length;
+  return (
+    <>
+      {text.slice(0, index)}
+      <mark>{text.slice(index, end)}</mark>
+      {text.slice(end)}
+    </>
+  );
+}
+
 export function SaveEditor({
   game,
   onClose,
@@ -87,10 +101,11 @@ export function SaveEditor({
       return;
     }
     const knownPassword = passwords.current.get(id);
-    const next =
-      knownPassword === undefined
-        ? await api.readEditableSave(game.id, id)
-        : await api.readEditableSave(game.id, id, knownPassword);
+    const next = await api.readEditableSave(
+      game.id,
+      id,
+      ...(knownPassword === undefined ? [] : [knownPassword]),
+    );
     if (!alive.current) return;
     setSlotId(id);
     setDocument(next);
@@ -171,25 +186,19 @@ export function SaveEditor({
           changes.push({ id: field.id, value });
         } else changes.push({ id: field.id, value: draft });
       }
-      const next =
-        document.slot.format === 'RenPy' || document.slot.format === 'Persistent'
-          ? await api.applySaveEdits(
-              game.id,
-              document.slot.id,
-              document.revision,
-              changes,
-              sourceTrusted(document),
-            )
-          : passwords.current.has(document.slot.id)
-            ? await api.applySaveEdits(
-                game.id,
-                document.slot.id,
-                document.revision,
-                changes,
-                undefined,
-                passwords.current.get(document.slot.id),
-              )
-            : await api.applySaveEdits(game.id, document.slot.id, document.revision, changes);
+      const password = passwords.current.get(document.slot.id);
+      const options: [boolean?, string?] = renpy
+        ? [sourceTrusted(document)]
+        : password === undefined
+          ? []
+          : [undefined, password];
+      const next = await api.applySaveEdits(
+        game.id,
+        document.slot.id,
+        document.revision,
+        changes,
+        ...options,
+      );
       if (!alive.current) return;
       trusted.current.set(next.slot.id, next.revision);
       setDocument(next);
@@ -212,10 +221,7 @@ export function SaveEditor({
   }
   function needsSourceConfirmation() {
     return (
-      !!document &&
-      (document.slot.format === 'RenPy' || document.slot.format === 'Persistent') &&
-      document.signature?.status !== 'local' &&
-      !sourceTrusted(document)
+      !!document && renpy && document.signature?.status !== 'local' && !sourceTrusted(document)
     );
   }
   function trustBeforeWrite(action: () => void) {
@@ -356,6 +362,11 @@ export function SaveEditor({
   function row(field: SaveField) {
     const changed = field.id in drafts;
     const value = changed ? drafts[field.id] : field.value;
+    const before =
+      (changed || needle) && field.kind !== 'container' ? saveValueText(field.value) : '';
+    const preview = changed ? before + ' → ' + saveValueText(value) : before;
+    const hit = needle ? preview.toLocaleLowerCase().indexOf(needle) : -1;
+    const excerpt = hit > 28 ? '…' + preview.slice(hit - 24) : preview;
     return (
       <div
         className={`save-editor-field ${changed ? 'is-changed' : ''}${field.parent_id ? ' is-child' : ''}`}
@@ -381,13 +392,19 @@ export function SaveEditor({
         )}
         <div className="save-editor-field-info">
           <label htmlFor={`save-${field.id}`} title={`${field.name}\n${field.path}`}>
-            <strong>{field.name}</strong>
+            <strong>{highlight(field.name, needle)}</strong>
             {changed && <span className="save-editor-dirty">已修改</span>}
           </label>
-          {(field.reason || field.description || field.type_name) && (
-            <span className="muted" title={field.reason ?? field.description ?? undefined}>
-              {[field.type_name, field.reason ?? field.description].filter(Boolean).join(' · ')}
+          {changed || hit >= 0 ? (
+            <span className="save-value-preview" title={preview}>
+              {highlight(excerpt, needle)}
             </span>
+          ) : (
+            (field.reason || field.description || field.type_name) && (
+              <span className="muted" title={field.reason ?? field.description ?? undefined}>
+                {[field.type_name, field.reason ?? field.description].filter(Boolean).join(' · ')}
+              </span>
+            )
           )}
         </div>
         {field.editable && (field.kind === 'null' || field.kind === 'string_set') ? (

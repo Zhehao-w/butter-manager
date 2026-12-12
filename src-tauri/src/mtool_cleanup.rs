@@ -614,12 +614,7 @@ mod tests {
     use crate::jobs::TaskManager;
 
     fn pe(path: &Path) {
-        let mut bytes = vec![0u8; 70];
-        bytes[..2].copy_from_slice(b"MZ");
-        bytes[60..64].copy_from_slice(&64u32.to_le_bytes());
-        bytes[64..68].copy_from_slice(b"PE\0\0");
-        bytes[68..70].copy_from_slice(&0x8664u16.to_le_bytes());
-        fs::write(path, bytes).unwrap();
+        crate::scanner::write_pe(path, 0x8664);
     }
     fn package(root: &Path) {
         fs::create_dir_all(root.join("loaders")).unwrap();

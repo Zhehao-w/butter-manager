@@ -5,17 +5,6 @@ import { ProgressBar } from './ProgressBar';
 import { displayVersion } from './library';
 import type { ImportDuplicatePlan } from './types';
 
-export function sameImportVersion(incoming: string, installed: string) {
-  const key = (value: string) =>
-    value
-      .normalize('NFKC')
-      .trim()
-      .toLowerCase()
-      .replace(/^(?:version|ver|v)[. _-]*(?=\d)/, '');
-  const version = key(incoming);
-  return !['', '-', 'unknown', '未知', '未识别'].includes(version) && version === key(installed);
-}
-
 export function ImportDuplicateDialog({
   scanId,
   source,

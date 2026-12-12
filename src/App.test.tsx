@@ -137,6 +137,14 @@ describe('library organization', () => {
     const row = screen.getByRole('row', { name: new RegExp(game.display_title) });
     expect(row.textContent).toContain('已通关');
     expect(row.textContent).toContain('汉化');
+    vi.mocked(api.setPlayStatuses).mockResolvedValueOnce([{ ...tagged, play_status: 'PLAYING' }]);
+    fireEvent.click(within(row).getByRole('button', { name: /修改游玩状态/ }));
+    fireEvent.click(within(row).getByRole('button', { name: '正在玩' }));
+    await waitFor(() =>
+      expect(within(row).getByRole('button', { name: /修改游玩状态/ }).textContent).toBe('正在玩'),
+    );
+    expect(api.setPlayStatuses).toHaveBeenLastCalledWith([game.id], 'PLAYING');
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(row.textContent).toContain('Unity');
   });
   it('blocks favorites and batch edits until a successful launch request finishes', async () => {
@@ -3216,7 +3224,21 @@ describe('iteration interactions', () => {
     fireEvent.change(within(modal).getByRole('combobox', { name: '游戏引擎' }), {
       target: { value: 'Unity' },
     });
-    response.changes = [{ ...candidate, registered_id: game.id, engine: 'WOLF RPG Editor' }];
+    response.changes = [
+      {
+        ...candidate,
+        registered_id: game.id,
+        engine: 'WOLF RPG Editor',
+        recommended_launch: {
+          main_executable: 'main-v1.2.exe',
+          working_directory: '.',
+          launch_type: 'DIRECT',
+          external_player: null,
+          mtool_target_exe: null,
+          mtool_loader: null,
+        },
+      },
+    ];
     fireEvent.click(within(modal).getByRole('button', { name: '分析游戏配置' }));
     await within(modal).findByText('已填入分析结果，请检查后保存资料。');
     showDetailTab('启动配置');

@@ -310,10 +310,46 @@ fn launch_recommendations_skip_settings_tools_and_prefer_localized_game_title() 
         result.executables[0].relative_path,
         "ベルヘイムの迷い猫.exe"
     );
+    assert!(!scanner::helper("CrashLanding.exe"));
     assert!(!scanner::helper("ConfigurationQuest.exe"));
     assert!(!scanner::helper("KeyconfigAdventure.exe"));
     // Exclusion affects recommendations only; explicitly chosen files remain valid.
     assert!(crate::paths::launch_file(&root, "keyconfig.exe").is_ok());
+    for engine in ["Godot", "Ren'Py"] {
+        let base = temp.path().join(engine);
+        for i in 0..36 {
+            write(&base, &format!("Bonus{i}.exe"), b"");
+        }
+        write(&base, "Package/Story.exe", b"");
+        if engine == "Godot" {
+            write(
+                &base,
+                "Package/Story.pck",
+                b"GDPC\x01\0\0\0\x04\0\0\0\0\0\0\0\0\0\0\0",
+            );
+        } else {
+            write(&base, "Package/game/script.rpy", b"");
+            write(&base, "Package/renpy/runtime.py", b"");
+            write(&base, "Package/Story.py", b"");
+            write(&base, "Package/A Patch.exe", b"");
+        }
+        for result in [
+            scanner::analyze_quick_controlled(&base, &|| false, &|_| {}),
+            scanner::analyze_directory(&base),
+        ] {
+            let scan = result.unwrap();
+            assert_eq!(scan.engine, engine);
+            assert_eq!(
+                scan.executables[0].relative_path.replace('\\', "/"),
+                "Package/Story.exe"
+            );
+            assert_eq!(scan.executables.len(), 32);
+        }
+        assert_eq!(
+            scanner::selected_engine(&base, "Package/Story.exe").unwrap(),
+            engine
+        );
+    }
 }
 
 fn asar(root: &Path, paths: &[&str], html: &[u8]) -> PathBuf {

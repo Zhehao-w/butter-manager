@@ -26,6 +26,7 @@ import {
   SearchField,
   SortField,
   BrowseButton,
+  QuickMenu,
 } from './ui';
 import { iconLicense, virtualLicense } from './iconCredits';
 import {
@@ -33,7 +34,7 @@ import {
   formatTime,
   gameSearchFields,
   indexGames,
-  isAssociatedFile,
+  launchFileKind,
   launchFileParent,
   librarySortOptions,
   librarySorts,
@@ -72,7 +73,8 @@ import { QspConfiguration } from './QspConfiguration';
 import { EngineSelect } from './EngineSelect';
 import { FolderErrorDialog } from './FolderErrorDialog';
 import { SaveEditor } from './SaveEditor';
-import { SaveDiscovery, pathKey } from './SaveDiscovery';
+import { SaveDiscovery } from './SaveDiscovery';
+import { pathKey } from './paths';
 import { WindowTitleBar } from './WindowTitleBar';
 import { RenpyAppdataCleanup } from './RenpyAppdataCleanup';
 import { LibraryRelocation } from './LibraryRelocation';
@@ -163,6 +165,15 @@ function LaunchButton({
 }
 
 export default function App() {
+  const [compactTools, setCompactTools] = useState(
+    () => window.matchMedia?.('(max-width: 1150px)').matches ?? false,
+  );
+  useEffect(() => {
+    const media = window.matchMedia?.('(max-width: 1150px)');
+    const resize = () => setCompactTools(media.matches);
+    media?.addEventListener?.('change', resize);
+    return () => media?.removeEventListener?.('change', resize);
+  }, []);
   useEffect(() => {
     const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
     if (favicon) favicon.href = appIcon;
@@ -810,6 +821,71 @@ export default function App() {
       />
     );
   }
+  const libraryActions = (
+    <>
+      {' '}
+      <button
+        aria-pressed={issuesOnly}
+        className={`issues-filter ${issuesOnly ? 'active' : ''}`}
+        disabled={!problemCount && !issuesOnly}
+        onClick={() => setIssuesOnly(!issuesOnly)}
+      >
+        需处理 ({problemCount})
+      </button>
+      <button
+        type="button"
+        className={`library-selection-toggle ${selectionMode ? 'active' : ''}`}
+        title={selectionMode ? '结束选择' : '批量选择'}
+        aria-label={selectionMode ? '结束选择' : '批量选择'}
+        aria-pressed={selectionMode}
+        disabled={organizationBusy || taskActive}
+        onClick={() => {
+          setSelectionMode(!selectionMode);
+          setLibrarySelected(new Set());
+        }}
+      >
+        <Icon name="check" size={16} />
+        <span className="toolbar-label">{selectionMode ? '结束选择' : '批量选择'}</span>
+      </button>
+      <select
+        className={`library-playing-sort${playingFirst ? ' active' : ''}`}
+        aria-label="正在玩优先排序"
+        value={playingFirst ? playingRule : 'none'}
+        onChange={(event) => {
+          const value = event.target.value;
+          setSortPriority(value === 'none' ? 'none' : 'playing');
+          if (value !== 'none' && value !== 'restore') {
+            setPlayingRule(value as LibrarySort | 'follow');
+          }
+        }}
+      >
+        <option value="none">正在玩 · 不优先</option>
+        {!playingFirst && playingRule !== 'follow' && (
+          <option value="restore">正在玩 · 恢复上次</option>
+        )}
+        <option value="follow">正在玩 · 跟随主排序</option>
+        {librarySortOptions.map(([value, , label]) => (
+          <option key={value} value={value}>
+            正在玩 · {label}
+          </option>
+        ))}
+      </select>
+    </>
+  );
+  function libraryStatus(game: Game) {
+    return (
+      <PlayBadge
+        game={game}
+        disabled={taskActive || playStatusSaving || organizationBusy || launchingIds.size > 0}
+        onChange={
+          selectionMode
+            ? undefined
+            : (status) =>
+                void savePlayStatus(game.id, status).catch((reason) => setError(String(reason)))
+        }
+      />
+    );
+  }
   function itemControls(game: Game) {
     return (
       <span className="library-item-controls">
@@ -1186,51 +1262,21 @@ export default function App() {
                       setOtherEnginesOnly(false);
                     }}
                   />
-                  <button
-                    aria-pressed={issuesOnly}
-                    className={`issues-filter ${issuesOnly ? 'active' : ''}`}
-                    disabled={!problemCount && !issuesOnly}
-                    onClick={() => setIssuesOnly(!issuesOnly)}
-                  >
-                    需处理 ({problemCount})
-                  </button>
-                  <button
-                    type="button"
-                    className={`library-selection-toggle ${selectionMode ? 'active' : ''}`}
-                    aria-pressed={selectionMode}
-                    disabled={organizationBusy || taskActive}
-                    onClick={() => {
-                      setSelectionMode(!selectionMode);
-                      setLibrarySelected(new Set());
-                    }}
-                  >
-                    <Icon name="check" size={16} />
-                    {selectionMode ? '结束选择' : '批量选择'}
-                  </button>
-                  <div className="library-sort-controls">
-                    <select
-                      className={`library-playing-sort${playingFirst ? ' active' : ''}`}
-                      aria-label="正在玩优先排序"
-                      value={playingFirst ? playingRule : 'none'}
-                      onChange={(event) => {
-                        const value = event.target.value;
-                        setSortPriority(value === 'none' ? 'none' : 'playing');
-                        if (value !== 'none' && value !== 'restore') {
-                          setPlayingRule(value as LibrarySort | 'follow');
-                        }
-                      }}
+                  {compactTools ? (
+                    <QuickMenu
+                      label="更多游戏库操作"
+                      className={
+                        'library-more' +
+                        (selectionMode || issuesOnly || playingFirst ? ' active' : '')
+                      }
+                      trigger={selectionMode ? '选择中' : '更多'}
                     >
-                      <option value="none">正在玩 · 不优先</option>
-                      {!playingFirst && playingRule !== 'follow' && (
-                        <option value="restore">正在玩 · 恢复上次</option>
-                      )}
-                      <option value="follow">正在玩 · 跟随主排序</option>
-                      {librarySortOptions.map(([value, , label]) => (
-                        <option key={value} value={value}>
-                          正在玩 · {label}
-                        </option>
-                      ))}
-                    </select>
+                      {libraryActions}
+                    </QuickMenu>
+                  ) : (
+                    libraryActions
+                  )}
+                  <div className="library-sort-controls">
                     <SortField
                       label="游戏排序"
                       value={sort}
@@ -1391,7 +1437,7 @@ export default function App() {
                           onClick={(event) => {
                             if (
                               (event.target as Element).closest(
-                                '.library-play-button, .library-item-controls',
+                                '.library-play-button, .library-item-controls, button.play-status, .quick-menu',
                               )
                             )
                               return;
@@ -1408,7 +1454,7 @@ export default function App() {
                                   {g.display_title}
                                 </button>
                                 <div className="game-status-line">
-                                  <PlayBadge game={g} />
+                                  {libraryStatus(g)}
                                   <PathBadge check={pathChecks[g.id]} />
                                   <GameTags tags={g.tags} />
                                 </div>
@@ -1494,7 +1540,7 @@ export default function App() {
                               onClick={(event) => {
                                 if (
                                   (event.target as Element).closest(
-                                    '.library-play-button, .library-item-controls',
+                                    '.library-play-button, .library-item-controls, button.play-status, .quick-menu',
                                   )
                                 )
                                   return;
@@ -1513,7 +1559,7 @@ export default function App() {
                                 {g.display_title}
                               </button>
                               <div className="game-status-line">
-                                <PlayBadge game={g} />
+                                {libraryStatus(g)}
                                 <PathBadge check={pathChecks[g.id]} />
                               </div>
                               <div className="card-badges">
@@ -2163,8 +2209,7 @@ function CandidateRow({
           (registeredGame?.launch_type === 'MTOOL' ||
             (!candidate.registered_id &&
               candidate.mtool_detected &&
-              !isAssociatedFile(exe) &&
-              !!exe)) && <LaunchBadge label="公共 MTool" />}
+              launchFileKind(exe) === 'exe')) && <LaunchBadge label="公共 MTool" />}
         <span className="path" title={candidate.install_path}>
           {qsp
             ? `QSP 主游戏文件：${qsp.game_file || '未选择'}`
@@ -3115,32 +3160,9 @@ function GameDetail({
     saves: string;
   } | null>(null);
   const previousAnalysis = useRef(analysis);
-  function analysisConfiguration(): LaunchConfiguration | null {
-    if (analysis && 'recommended_launch' in analysis) return analysis.recommended_launch || null;
-    if (!analysis || analysis.status !== 'ready' || analysis.qsp) return null;
-    const first = analysis.executables[0]?.relative_path;
-    if (!first) return null;
-    // Downloaded BAT paths/loaders may be stale. Use them only as an MTool indicator.
-    const exe = first;
-    const mtool =
-      analysis.mtool_detected ||
-      analysis.bats.some((bat) => !!bat.recipe) ||
-      draft.launch_type === 'MTOOL';
-    return {
-      main_executable: exe,
-      working_directory: analysis.working_directory,
-      launch_type: mtool ? 'MTOOL' : 'DIRECT',
-      external_player: null,
-      mtool_target_exe: mtool ? exe : null,
-      mtool_loader: null,
-      mtool_strategy:
-        analysis.engine === 'RPG Developer Bakin'
-          ? 'BAKIN'
-          : (draft.mtool_strategy ?? game.mtool_strategy ?? 'INJECT'),
-    };
-  }
+  const recommendation = analysis?.recommended_launch;
   function useAnalysisConfiguration() {
-    const next = analysisConfiguration();
+    const next = recommendation;
     if (!next) return;
     setDraft((current) => ({
       ...current,
@@ -3186,13 +3208,17 @@ function GameDetail({
         ((draft.engine === "Ren'Py" || analysis.engine === "Ren'Py") &&
           baseline.saves === game.save_paths.join('\n')));
     if (fillSaves) setSaves([...existing, ...additions].join('\n'));
-    if (analysisConfiguration()) {
+    if ((analysis.review_launch || launchChanged) && recommendation) {
+      setMessage('已保留手动启动配置，可在「启动配置」中查看推荐。');
+    } else if (recommendation) {
       useAnalysisConfiguration();
       setMessage('已填入分析结果，请检查后保存资料。');
     } else if (fillSaves) {
       setMessage('已识别存档位置，请检查后保存资料。');
+    } else if (!analysis.save_hints?.length && !analysis.qsp) {
+      setMessage('未找到明确的启动入口，请在「启动配置」中手动选择。');
     }
-    if (analysis.save_hints?.length) {
+    if (analysis.save_hints?.length && !analysis.review_launch) {
       setMessage('分析完成，可在「存档位置」查看匹配依据并选择位置。');
     }
   }, [analysis]);
@@ -3204,27 +3230,15 @@ function GameDetail({
   const launchCheck =
     !launchChanged || pathCheck?.state === 'missing_directory' ? pathCheck : undefined;
   const dirty =
-    (
-      [
-        'canonical_title',
-        'display_title',
-        'current_version',
-        'engine',
-        'main_executable',
-        'working_directory',
-        'launch_arguments',
-        'launch_type',
-        'mtool_target_exe',
-        'mtool_loader',
-        'mtool_strategy',
-      ] as const
-    ).some((key) => draft[key] !== game[key]) ||
-    JSON.stringify(draft.external_player ?? null) !==
-      JSON.stringify(game.external_player ?? null) ||
+    launchChanged ||
+    (['canonical_title', 'display_title', 'current_version', 'engine'] as const).some(
+      (key) => draft[key] !== game[key],
+    ) ||
     !!tagInput.trim() ||
     JSON.stringify(draft.tags ?? []) !== JSON.stringify(game.tags) ||
     aliases !== game.aliases.join('\n') ||
     saves !== game.save_paths.join('\n');
+  const copiedPath = '游戏目录路径已复制。';
   const detailStatus = detailNotice?.message || analysisNotice;
   const close = () => {
     if (busy || pendingStatus.current) return;
@@ -3303,7 +3317,7 @@ function GameDetail({
       main_executable:
         (current.launch_type === 'EXTERNAL_PLAYER' ? current.main_executable : null) ||
         analysis?.qsp?.recommended_player ||
-        (current.main_executable?.toLowerCase().endsWith('.exe') ? current.main_executable : null),
+        (launchFileKind(current.main_executable) === 'exe' ? current.main_executable : null),
       external_player:
         current.external_player ??
         (isQspFile(current.main_executable) ? localQsp(current.main_executable) : null) ??
@@ -3322,10 +3336,27 @@ function GameDetail({
       variant="detail"
       footer={
         <div className="detail-status-footer">
-          <span className="detail-footer-path" title={game.install_path}>
-            <Icon name="folder" size={14} />
+          <button
+            type="button"
+            className="detail-footer-path"
+            title={'复制路径 · ' + game.install_path}
+            aria-label="复制游戏目录路径"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(game.install_path);
+                setMessage(copiedPath);
+              } catch {
+                setMessage('复制失败，请手动复制游戏目录路径。');
+              }
+            }}
+          >
+            {detailNotice?.message === copiedPath ? (
+              <SaveSuccessMark />
+            ) : (
+              <Icon name="folder" size={14} />
+            )}
             <span>{game.install_path}</span>
-          </span>
+          </button>
           <span
             className={`detail-save-status ${dirty ? 'is-dirty' : ''}`}
             role="status"
@@ -3666,7 +3697,8 @@ function GameDetail({
                               external_player: localQsp(file),
                               working_directory: '.',
                             }));
-                          else if (isAssociatedFile(file)) field('launch_type', 'DIRECT');
+                          else if (file && launchFileKind(file) !== 'exe')
+                            field('launch_type', 'DIRECT');
                         }}
                         value={draft.main_executable || ''}
                         onChange={(event) => {
@@ -3696,7 +3728,7 @@ function GameDetail({
                               field('main_executable', exe);
                               if (draft.launch_type === 'MTOOL') field('mtool_target_exe', exe);
                               else field('working_directory', launchFileParent(exe));
-                              if (isAssociatedFile(exe)) {
+                              if (launchFileKind(exe) !== 'exe') {
                                 field('launch_type', 'DIRECT');
                                 field('working_directory', launchFileParent(exe));
                               }
@@ -3713,13 +3745,14 @@ function GameDetail({
                     </span>
                   </label>
                 )}
-                {draft.launch_type === 'DIRECT' && /\.exe$/i.test(draft.main_executable ?? '') && (
-                  <LaunchArgumentsField
-                    value={draft.launch_arguments}
-                    onChange={(value) => field('launch_arguments', value)}
-                    disabled={busy}
-                  />
-                )}
+                {draft.launch_type === 'DIRECT' &&
+                  launchFileKind(draft.main_executable) === 'exe' && (
+                    <LaunchArgumentsField
+                      value={draft.launch_arguments}
+                      onChange={(value) => field('launch_arguments', value)}
+                      disabled={busy}
+                    />
+                  )}
                 {draft.launch_type === 'MTOOL' && (
                   <MToolConfiguration
                     id={game.id}
@@ -3747,7 +3780,7 @@ function GameDetail({
                         <Icon name="scan" size={16} />
                         分析结果
                       </h4>
-                      {analysisConfiguration() && (
+                      {recommendation && (
                         <button
                           type="button"
                           disabled={busy || launching || analyzing}

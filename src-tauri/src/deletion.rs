@@ -70,21 +70,32 @@ fn fail(message: impl Into<String>) -> Error {
 
 // Resolve only explicit configured paths; never expand wildcards or guess save locations.
 pub fn resolve_save(game: &Game, value: &str) -> Result<PathBuf> {
-    let mut value = value.trim().replace("<GAME>", &game.install_path);
-    let mut expansions = 0;
-    while let Some(start) = value.find('%') {
-        expansions += 1;
-        if expansions > 32 {
-            return Err(fail("存档环境变量展开存在循环"));
-        }
-        let end = value[start + 1..]
-            .find('%')
-            .map(|i| i + start + 1)
-            .ok_or_else(|| fail("存档路径中的环境变量不完整"))?;
-        let key = &value[start + 1..end];
-        let expanded = std::env::var(key).map_err(|_| fail(format!("无法解析存档变量 %{key}%")))?;
-        value.replace_range(start..=end, &expanded);
+    // Expand placeholders once, never interpret '%' in the resulting directory names.
+    let mut rest = value.trim();
+    let mut value = String::new();
+    if let Some(suffix) = rest.strip_prefix("<GAME>") {
+        value.push_str(&game.install_path);
+        rest = suffix;
     }
+    while let Some((literal, tail)) = rest.split_once('%') {
+        value.push_str(literal);
+        if let Some((key, suffix)) = tail
+            .split_once('%')
+            .filter(|(key, _)| !key.is_empty() && !key.contains(['/', '\\']))
+        {
+            value.push_str(
+                &std::env::var(key).map_err(|_| fail(format!("无法解析存档变量 %{key}%")))?,
+            );
+            rest = suffix;
+        } else {
+            if value.is_empty() {
+                return Err(fail("存档路径中的环境变量不完整"));
+            }
+            value.push('%');
+            rest = tail;
+        }
+    }
+    value.push_str(rest);
     if value.is_empty() || value.contains(['<', '>', '*', '?', '\0']) {
         return Err(fail("请先把存档位置配置为明确的文件或文件夹路径"));
     }
@@ -289,10 +300,8 @@ fn preview_with_appdata(
             .iter()
             .map(|value| resolve_save(game, value))
             .collect::<Result<Vec<_>>>()?;
-        let renpy = appdata
-            .filter(|_| game.engine == "Ren'Py")
-            .map(|path| path.join("RenPy"));
-        if let Some(namespace) = &renpy {
+        let renpy = appdata.map(|path| path.join("RenPy"));
+        if let Some(namespace) = renpy.as_ref().filter(|_| game.engine == "Ren'Py") {
             if let Some(name) = crate::maintenance::renpy_appdata_name(game)? {
                 let raw = namespace.join(name);
                 plain_path(&raw)?;

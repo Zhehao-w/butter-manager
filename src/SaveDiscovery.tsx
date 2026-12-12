@@ -3,9 +3,7 @@ import { api } from './api';
 import { Icon } from './ui';
 import type { SaveHint, SaveWatchReport } from './types';
 
-export const pathKey = (path: string) =>
-  path.trim().replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase();
-
+import { pathKey } from './paths';
 function comparisonKey(item: SaveHint) {
   const key = pathKey(item.path);
   const slash = key.lastIndexOf('/');

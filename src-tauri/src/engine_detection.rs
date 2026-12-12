@@ -17,6 +17,7 @@ pub(crate) struct Evidence {
     pub engines: BTreeSet<&'static str>,
     pub main: Option<String>,
     pub nw_package: bool,
+    pub bakin_package: bool,
 }
 impl Evidence {
     pub fn engine(&self) -> String {
@@ -128,8 +129,11 @@ fn ini_value<'a>(ini: &'a str, section: &str, key: &str) -> Option<&'a str> {
 }
 
 pub(crate) fn quick(base: &Path, names: &HashSet<String>) -> Evidence {
-    let mut result = Evidence::default();
-    if bakin_layout(base) {
+    let mut result = Evidence {
+        bakin_package: names.contains("data") && bakin_layout(base),
+        ..Evidence::default()
+    };
+    if result.bakin_package {
         let launchers: Vec<_> = names
             .iter()
             .filter(|name| name.ends_with(".exe") && !crate::scanner::helper(name))
@@ -455,18 +459,11 @@ pub(crate) fn bakin_layout(base: &Path) -> bool {
     .all(|path| file(base, path))
 }
 
-pub(crate) fn bakin_launcher(base: &Path, filename: &str, sole_launcher: bool) -> bool {
-    if !bakin_layout(base)
-        || crate::scanner::helper(filename)
-        || !filename.to_ascii_lowercase().ends_with(".exe")
-    {
-        return false;
-    }
-    sole_launcher
-        || local(base, filename).is_some_and(|path| {
-            let metadata = version_strings(&path).to_ascii_lowercase();
-            metadata.contains("rpg developer bakin") && metadata.contains("bakin game launcher")
-        })
+pub(crate) fn bakin_launcher(base: &Path, filename: &str) -> bool {
+    local(base, filename).is_some_and(|path| {
+        let metadata = version_strings(&path).to_ascii_lowercase();
+        metadata.contains("rpg developer bakin") && metadata.contains("bakin game launcher")
+    })
 }
 
 // Seek to the bounded Godot trailer/header; never load an entire EXE or execute it.

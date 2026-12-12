@@ -1,3 +1,4 @@
+import { pathKey } from './paths';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStableVirtualizer } from './useStableVirtualizer';
 import { Icon, Modal } from './ui';
@@ -8,8 +9,6 @@ import type { Game, ImportItem, ImportPlan } from './types';
 export function isImportRecord(item: ImportItem) {
   return item.state === 'completed' || item.state === 'rolled_back';
 }
-
-const historyPathKey = (path: string) => path.replaceAll('\\', '/').toLowerCase();
 
 function resultText(item: ImportItem) {
   if (item.state === 'rolled_back')
@@ -93,7 +92,7 @@ export function ImportHistory({
   const gamesByPath = useMemo(() => {
     const byPath = new Map<string, Game>();
     for (const game of games) {
-      const key = historyPathKey(game.install_path);
+      const key = pathKey(game.install_path);
       if (!byPath.has(key)) byPath.set(key, game);
     }
     return byPath;
@@ -105,7 +104,7 @@ export function ImportHistory({
           plan.items.flatMap((item, index) => {
             if (!isImportRecord(item)) return [];
             const id = item.registered_id || item.selection.existing_id;
-            const game = id ? gamesById.get(id) : gamesByPath.get(historyPathKey(item.target));
+            const game = id ? gamesById.get(id) : gamesByPath.get(pathKey(item.target));
             const timestamp = item.completed_at_ms ?? plan.recorded_at_ms;
             const date = timestamp != null ? new Date(timestamp) : null;
             const validDate = date && !Number.isNaN(date.getTime()) ? date : null;

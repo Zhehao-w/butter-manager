@@ -226,6 +226,13 @@ fn discover_with(
     let mut detected_locations = Vec::new();
     let mut seen = HashSet::new();
     let mut visited = HashSet::new();
+    let slot_id = |key: &str| format!("{:x}", Sha256::digest(format!("{}\0{key}", game.id)));
+    let wanted = |path: &Path| -> Result<bool> {
+        Ok(match requested_id {
+            Some(id) => id == slot_id(&crate::paths::path_key(path)?),
+            None => true,
+        })
+    };
     'locations: for location in locations {
         let root = match crate::deletion::resolve_save(game, &location) {
             Ok(path) => path,
@@ -281,14 +288,11 @@ fn discover_with(
         // Only the named Saves directory is admitted; no recursive directory walk.
         let mut expanded = Vec::new();
         for path in candidates {
-            let Some(info) = transient(fs::symlink_metadata(&path))? else {
-                continue;
-            };
-            if info.is_dir()
-                && !crate::scanner::is_link(&info)
-                && path
-                    .file_name()
-                    .is_some_and(|name| name.eq_ignore_ascii_case("Saves"))
+            if path
+                .file_name()
+                .is_some_and(|name| name.eq_ignore_ascii_case("Saves"))
+                && transient(fs::symlink_metadata(&path))?
+                    .is_some_and(|info| info.is_dir() && !crate::scanner::is_link(&info))
             {
                 plain(&path)?;
                 let mut nested = fs::read_dir(&path)?
@@ -308,6 +312,9 @@ fn discover_with(
             }
         }
         for (path, directory, nested) in expanded {
+            if !wanted(&path)? {
+                continue;
+            }
             if requested_id.is_none() {
                 before_file(&path);
             }
@@ -357,9 +364,8 @@ fn discover_with(
                 return Err(invalid("存档路径已改变或越出关联目录"));
             }
             let path_key = crate::paths::path_key(&path)?;
-            let slot_id = || format!("{:x}", Sha256::digest(format!("{}\0{path_key}", game.id)));
-            let matched_id = requested_id.map(|_| slot_id());
-            if requested_id != matched_id.as_deref() {
+            let id = slot_id(&path_key);
+            if requested_id.is_some_and(|requested| requested != id) {
                 continue;
             }
             if requested_id.is_some() {
@@ -389,7 +395,6 @@ fn discover_with(
             } else {
                 continue;
             };
-            let id = matched_id.unwrap_or_else(slot_id);
             if !seen.insert(path_key) {
                 continue;
             }

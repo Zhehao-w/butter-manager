@@ -1,5 +1,5 @@
 import { MtoolCleanupStatus } from './ImportHistory';
-import { displayVersion } from './library';
+import { launchFileKind, displayVersion } from './library';
 import type { ImportPlan } from './types';
 import { Modal } from './ui';
 
@@ -143,7 +143,7 @@ export function ImportPlanReview({
                 )}
                 {!selection.mtool &&
                   !selection.external_player &&
-                  /\.exe$/i.test(selection.executable) &&
+                  launchFileKind(selection.executable) === 'exe' &&
                   launchArguments?.trim() && <p className="path">启动参数：{launchArguments}</p>}
                 {item.blockers.map((blocker, index) => (
                   <p className="error" role="alert" key={index}>

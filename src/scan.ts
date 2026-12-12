@@ -1,3 +1,4 @@
+import { pathKey } from './paths';
 import type { ScanCandidate, ExternalPlayer, MToolStrategy } from './types';
 import { qspConfig, suggestedPlayer } from './qsp';
 
@@ -92,10 +93,10 @@ export function suggestedMtoolStrategy(
 ): MToolStrategy {
   if (!candidate) return 'INJECT';
   if (candidate.engine === 'RPG Developer Bakin') return 'BAKIN';
-  const normalize = (value: string) => value.replaceAll('\\', '/').toLocaleLowerCase();
+
   const strategies = new Set(
     candidate.bats.flatMap(({ recipe }) =>
-      recipe && executable && normalize(recipe.target_exe) === normalize(executable)
+      recipe && executable && pathKey(recipe.target_exe) === pathKey(executable)
         ? [recipe.mtool_strategy ?? 'INJECT']
         : [],
     ),

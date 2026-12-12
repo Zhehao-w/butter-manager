@@ -294,6 +294,8 @@ pub struct BatAnalysis {
 pub struct ScanCandidate {
     #[serde(default)]
     pub recommended_launch: Option<LaunchConfiguration>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub review_launch: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub save_hints: Vec<crate::save_discovery::SaveHint>,
     pub install_path: String,

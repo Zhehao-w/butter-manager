@@ -776,14 +776,7 @@ mod tests {
         assert!(save_folder(&game, "<GAME>/../escape").is_err());
         assert!(save_folder(&game, "").is_err());
     }
-    fn write_pe(path: &Path, machine: u16) {
-        let mut bytes = vec![0u8; 134];
-        bytes[..2].copy_from_slice(b"MZ");
-        bytes[60..64].copy_from_slice(&128u32.to_le_bytes());
-        bytes[128..132].copy_from_slice(b"PE\0\0");
-        bytes[132..134].copy_from_slice(&machine.to_le_bytes());
-        std::fs::write(path, bytes).unwrap();
-    }
+    use crate::scanner::write_pe;
 
     #[test]
     fn automatic_loader_and_commands_follow_engine_and_architecture_and_only_use_shared_tools() {

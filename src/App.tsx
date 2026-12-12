@@ -33,7 +33,7 @@ import {
   formatTime,
   gameSearchFields,
   indexGames,
-  isAssociatedFile,
+  launchFileKind,
   launchFileParent,
   librarySortOptions,
   librarySorts,
@@ -72,7 +72,8 @@ import { QspConfiguration } from './QspConfiguration';
 import { EngineSelect } from './EngineSelect';
 import { FolderErrorDialog } from './FolderErrorDialog';
 import { SaveEditor } from './SaveEditor';
-import { SaveDiscovery, pathKey } from './SaveDiscovery';
+import { SaveDiscovery } from './SaveDiscovery';
+import { pathKey } from './paths';
 import { WindowTitleBar } from './WindowTitleBar';
 import { RenpyAppdataCleanup } from './RenpyAppdataCleanup';
 import { LibraryRelocation } from './LibraryRelocation';
@@ -2163,8 +2164,7 @@ function CandidateRow({
           (registeredGame?.launch_type === 'MTOOL' ||
             (!candidate.registered_id &&
               candidate.mtool_detected &&
-              !isAssociatedFile(exe) &&
-              !!exe)) && <LaunchBadge label="公共 MTool" />}
+              launchFileKind(exe) === 'exe')) && <LaunchBadge label="公共 MTool" />}
         <span className="path" title={candidate.install_path}>
           {qsp
             ? `QSP 主游戏文件：${qsp.game_file || '未选择'}`
@@ -3115,32 +3115,9 @@ function GameDetail({
     saves: string;
   } | null>(null);
   const previousAnalysis = useRef(analysis);
-  function analysisConfiguration(): LaunchConfiguration | null {
-    if (analysis && 'recommended_launch' in analysis) return analysis.recommended_launch || null;
-    if (!analysis || analysis.status !== 'ready' || analysis.qsp) return null;
-    const first = analysis.executables[0]?.relative_path;
-    if (!first) return null;
-    // Downloaded BAT paths/loaders may be stale. Use them only as an MTool indicator.
-    const exe = first;
-    const mtool =
-      analysis.mtool_detected ||
-      analysis.bats.some((bat) => !!bat.recipe) ||
-      draft.launch_type === 'MTOOL';
-    return {
-      main_executable: exe,
-      working_directory: analysis.working_directory,
-      launch_type: mtool ? 'MTOOL' : 'DIRECT',
-      external_player: null,
-      mtool_target_exe: mtool ? exe : null,
-      mtool_loader: null,
-      mtool_strategy:
-        analysis.engine === 'RPG Developer Bakin'
-          ? 'BAKIN'
-          : (draft.mtool_strategy ?? game.mtool_strategy ?? 'INJECT'),
-    };
-  }
+  const recommendation = analysis?.recommended_launch;
   function useAnalysisConfiguration() {
-    const next = analysisConfiguration();
+    const next = recommendation;
     if (!next) return;
     setDraft((current) => ({
       ...current,
@@ -3186,13 +3163,17 @@ function GameDetail({
         ((draft.engine === "Ren'Py" || analysis.engine === "Ren'Py") &&
           baseline.saves === game.save_paths.join('\n')));
     if (fillSaves) setSaves([...existing, ...additions].join('\n'));
-    if (analysisConfiguration()) {
+    if (analysis.review_launch && recommendation) {
+      setMessage('已保留手动启动配置，可在「启动配置」中查看推荐。');
+    } else if (recommendation) {
       useAnalysisConfiguration();
       setMessage('已填入分析结果，请检查后保存资料。');
     } else if (fillSaves) {
       setMessage('已识别存档位置，请检查后保存资料。');
+    } else if (!analysis.save_hints?.length && !analysis.qsp) {
+      setMessage('未找到明确的启动入口，请在「启动配置」中手动选择。');
     }
-    if (analysis.save_hints?.length) {
+    if (analysis.save_hints?.length && !analysis.review_launch) {
       setMessage('分析完成，可在「存档位置」查看匹配依据并选择位置。');
     }
   }, [analysis]);
@@ -3303,7 +3284,7 @@ function GameDetail({
       main_executable:
         (current.launch_type === 'EXTERNAL_PLAYER' ? current.main_executable : null) ||
         analysis?.qsp?.recommended_player ||
-        (current.main_executable?.toLowerCase().endsWith('.exe') ? current.main_executable : null),
+        (launchFileKind(current.main_executable) === 'exe' ? current.main_executable : null),
       external_player:
         current.external_player ??
         (isQspFile(current.main_executable) ? localQsp(current.main_executable) : null) ??
@@ -3666,7 +3647,8 @@ function GameDetail({
                               external_player: localQsp(file),
                               working_directory: '.',
                             }));
-                          else if (isAssociatedFile(file)) field('launch_type', 'DIRECT');
+                          else if (file && launchFileKind(file) !== 'exe')
+                            field('launch_type', 'DIRECT');
                         }}
                         value={draft.main_executable || ''}
                         onChange={(event) => {
@@ -3696,7 +3678,7 @@ function GameDetail({
                               field('main_executable', exe);
                               if (draft.launch_type === 'MTOOL') field('mtool_target_exe', exe);
                               else field('working_directory', launchFileParent(exe));
-                              if (isAssociatedFile(exe)) {
+                              if (launchFileKind(exe) !== 'exe') {
                                 field('launch_type', 'DIRECT');
                                 field('working_directory', launchFileParent(exe));
                               }
@@ -3713,13 +3695,14 @@ function GameDetail({
                     </span>
                   </label>
                 )}
-                {draft.launch_type === 'DIRECT' && /\.exe$/i.test(draft.main_executable ?? '') && (
-                  <LaunchArgumentsField
-                    value={draft.launch_arguments}
-                    onChange={(value) => field('launch_arguments', value)}
-                    disabled={busy}
-                  />
-                )}
+                {draft.launch_type === 'DIRECT' &&
+                  launchFileKind(draft.main_executable) === 'exe' && (
+                    <LaunchArgumentsField
+                      value={draft.launch_arguments}
+                      onChange={(value) => field('launch_arguments', value)}
+                      disabled={busy}
+                    />
+                  )}
                 {draft.launch_type === 'MTOOL' && (
                   <MToolConfiguration
                     id={game.id}
@@ -3747,7 +3730,7 @@ function GameDetail({
                         <Icon name="scan" size={16} />
                         分析结果
                       </h4>
-                      {analysisConfiguration() && (
+                      {recommendation && (
                         <button
                           type="button"
                           disabled={busy || launching || analyzing}

@@ -15,11 +15,12 @@ const playAppearance: Record<PlayStatus, { icon: IconName; tone: string }> = {
   PLAYING: { icon: 'play', tone: 'playing' },
   COMPLETED: { icon: 'flag', tone: 'teal' },
 };
-export const launchModes = ['直接启动', '默认应用', 'MTool', 'QSP 播放器'] as const;
+export const launchModes = ['直接启动', 'BAT 启动', '默认应用', 'MTool', 'QSP 播放器'] as const;
 export const launchTone = (label: string) =>
   ({
     直接启动: 'direct',
     默认应用: 'associated',
+    'BAT 启动': 'direct',
     MTool: 'mtool',
     '公共 MTool': 'mtool',
     'QSP 播放器': 'qsp',

@@ -48,24 +48,37 @@ pub(crate) fn helper(name: &str) -> bool {
     ]
     .contains(&stem.as_ref())
         || [
-            "unins",
-            "uninstall",
-            "setup",
-            "install",
-            "update",
-            "patcher",
-            "crash",
+            "unitycrashhandler",
+            "unins0",
             "vc_redist",
             "vcredist",
             "dxsetup",
-            "anticheat",
-            "unitycrash",
-            "inject",
-            "mtool",
-            "helper",
+            "crashreport",
+            "crashhandler",
+            "crashpad",
+            "easyanticheat",
         ]
         .iter()
-        .any(|s| name.contains(s))
+        .any(|prefix| stem.starts_with(prefix))
+        || stem.split(|c: char| !c.is_alphanumeric()).any(|part| {
+            matches!(
+                part,
+                "unins"
+                    | "uninstall"
+                    | "uninstaller"
+                    | "setup"
+                    | "install"
+                    | "installer"
+                    | "update"
+                    | "updater"
+                    | "patcher"
+                    | "anticheat"
+                    | "inject"
+                    | "mtool"
+                    | "helper"
+            )
+        })
+        || stem == "crash"
 }
 
 pub(crate) fn excluded_name(name: &str) -> bool {
@@ -115,6 +128,16 @@ pub(crate) fn resource_directory(name: &str) -> bool {
             "tyrano",
         ]
         .contains(&name)
+}
+
+#[cfg(test)]
+pub(crate) fn write_pe(path: &Path, machine: u16) {
+    let mut bytes = vec![0u8; 70];
+    bytes[..2].copy_from_slice(b"MZ");
+    bytes[60..64].copy_from_slice(&64u32.to_le_bytes());
+    bytes[64..68].copy_from_slice(b"PE\0\0");
+    bytes[68..70].copy_from_slice(&machine.to_le_bytes());
+    fs::write(path, bytes).unwrap();
 }
 
 pub fn architecture(path: &Path) -> String {
@@ -189,6 +212,7 @@ pub(crate) fn analyze_bat(path: &Path, relative: String) -> BatAnalysis {
 pub fn pending_candidate(path: &Path) -> Result<ScanCandidate> {
     Ok(ScanCandidate {
         recommended_launch: None,
+        review_launch: false,
         save_hints: vec![],
         install_path: path_text(path)?,
         import_source_id: None,
@@ -300,6 +324,33 @@ pub fn analyze_selected_controlled(
         .map(|(candidate, _)| candidate)
 }
 
+/// Inspect only the explicitly selected program's own directory.
+pub fn selected_engine(root: &Path, relative: &str) -> Result<String> {
+    let file = crate::paths::launch_file(root, relative)?;
+    let base = file
+        .parent()
+        .ok_or_else(|| Error::Validation("无效启动目录".into()))?;
+    let name = file
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
+    let names = fs::read_dir(base)?
+        .take(2000)
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().to_lowercase())
+        .collect();
+    let mut evidence = crate::engine_detection::for_executable(
+        base,
+        &names,
+        name,
+        crate::engine_detection::quick(base, &names),
+    );
+    if evidence.engines.is_empty() && name.to_ascii_lowercase().ends_with(".exe") {
+        crate::engine_detection::detailed(base, name, &names, &mut evidence, &|| false);
+    }
+    Ok(evidence.engine())
+}
+
 fn is_patch_for_player(file: &str, player: &str) -> bool {
     let file = file.replace('\\', "/").to_lowercase();
     let player = player.replace('\\', "/").to_lowercase();
@@ -361,7 +412,9 @@ pub fn analyze_game_controlled(
             && candidate.engine == "Unknown"
             && candidate.executables.len() > 1
             && candidate.executables[0].score == candidate.executables[1].score;
-        let mut executable = if ambiguous {
+        let mut executable = if let Some(file) = preferred {
+            Some(file.to_owned())
+        } else if ambiguous {
             None
         } else {
             candidate
@@ -371,6 +424,14 @@ pub fn analyze_game_controlled(
         };
         let mut working = candidate.working_directory.clone();
         let mut loader = None;
+        if preferred.is_some() {
+            if crate::paths::working_directory(root, &game.working_directory).is_ok() {
+                working.clone_from(&game.working_directory);
+            }
+            if game.launch_type == "MTOOL" {
+                loader.clone_from(&game.mtool_loader);
+            }
+        }
         let mut strategy =
             crate::domain::MToolStrategy::from_evidence(&candidate, executable.as_deref())
                 .unwrap_or(game.mtool_strategy);
@@ -414,10 +475,11 @@ pub fn analyze_game_controlled(
             }
         }
         if let Some(exe) = executable {
-            let mtool = fallback
-                || candidate.mtool_detected
-                || candidate.bats.iter().any(|bat| bat.recipe.is_some())
-                || game.launch_type == "MTOOL";
+            let mtool = exe.to_ascii_lowercase().ends_with(".exe")
+                && (fallback
+                    || candidate.mtool_detected
+                    || candidate.bats.iter().any(|bat| bat.recipe.is_some())
+                    || game.launch_type == "MTOOL");
             candidate.recommended_launch = Some(crate::domain::LaunchConfiguration {
                 engine: None,
                 mtool_strategy: Some(strategy),
@@ -628,7 +690,7 @@ fn analyze_inner<'a>(
                     path.strip_prefix(&root)
                         .map_err(|e| Error::Validation(e.to_string()))?,
                 )?;
-                if name.ends_with(".exe") && !helper(&name) && candidate.executables.len() < 32 {
+                if name.ends_with(".exe") && !helper(&name) {
                     candidate.executables.push(ExeCandidate {
                         relative_path: relative,
                         architecture: "Unknown".into(),
@@ -760,7 +822,6 @@ fn analyze_inner<'a>(
             path.file_name().unwrap().to_str().unwrap_or(""),
         )
         .is_some()
-            && candidate.executables.len() < 32
         {
             // The runtime check already read this HTML. Reuse its evidence during ranking
             // and selected-engine resolution instead of reading the same file again.
@@ -774,6 +835,9 @@ fn analyze_inner<'a>(
     }
     // Bakin's packaged player is a resource, never a root launcher recommendation.
     for executable in &mut candidate.executables {
+        if stopped() {
+            break;
+        }
         let file = root.join(crate::paths::relative_path(&executable.relative_path)?);
         let directory = file.parent().unwrap_or(&root);
         if let Some(names) = signals.get(directory) {
@@ -798,6 +862,7 @@ fn analyze_inner<'a>(
             }
         }
     }
+    let title = candidate.suggested_title.to_lowercase();
     for executable in &mut candidate.executables {
         if stopped() {
             break;
@@ -810,7 +875,7 @@ fn analyze_inner<'a>(
             .unwrap_or_default()
             .to_string_lossy()
             .to_lowercase();
-        if stem.chars().count() >= 4 && candidate.suggested_title.to_lowercase().contains(&stem) {
+        if stem.chars().count() >= 4 && title.contains(&stem) {
             // Localized game titles outrank unrelated launchers without reading EXE contents.
             executable.score += 20;
         }
@@ -834,19 +899,34 @@ fn analyze_inner<'a>(
                 }
             }
             if detected.engines.len() == 1 {
-                // A matching Unity data directory identifies the player, even inside a wrapper.
-                executable.score += if detected.engines.contains("Unity") {
-                    60
-                } else {
-                    30
-                };
+                // File-specific evidence wins over shared directory evidence and location.
+                executable.score +=
+                    if detected.engines.contains("Unity") || detected.engines.contains("Godot") {
+                        140
+                    } else if detected.engines.contains("Ren'Py") || detected.nw_package {
+                        70
+                    } else {
+                        // A script marker alone does not establish a complete package.
+                        30
+                    };
+                if detected.engines.contains("Ren'Py") && names.contains(&format!("{stem}.py")) {
+                    executable.score += 60;
+                }
+            }
+            if stem
+                .split(|c: char| !c.is_alphanumeric())
+                .any(|word| matches!(word, "patch" | "补丁" | "パッチ"))
+                && !detected.engines.contains("Unity")
+                && !detected.engines.contains("Godot")
+            {
+                executable.score -= 55;
             }
             if detected
                 .main
                 .as_deref()
                 .is_some_and(|main| main.eq_ignore_ascii_case(filename))
             {
-                executable.score += 70;
+                executable.score += 220;
             }
         }
         if evidence
@@ -858,7 +938,7 @@ fn analyze_inner<'a>(
             })
             && directory != root
         {
-            executable.score += 70;
+            executable.score += 220;
         }
     }
     candidate.executables.sort_by(|a, b| {
@@ -866,6 +946,8 @@ fn analyze_inner<'a>(
             .cmp(&a.score)
             .then(a.relative_path.cmp(&b.relative_path))
     });
+    // Bound the returned list and PE reads after ranking, independent of read_dir order.
+    candidate.executables.truncate(32);
     for executable in &mut candidate.executables {
         if !inspect_files {
             break;
@@ -957,8 +1039,10 @@ fn analyze_inner<'a>(
             candidate.engine = detected.engine();
         }
     }
-    (candidate.suggested_version, candidate.version_source) =
-        crate::version::suggest(&candidate.suggested_title, executable);
+    (candidate.suggested_version, candidate.version_source) = crate::version::suggest(
+        &candidate.suggested_title,
+        preferred_executable.or(executable),
+    );
     if !qsp_files.is_empty() {
         (candidate.suggested_version, candidate.version_source) = crate::version::suggest(
             &candidate.suggested_title,
@@ -1022,7 +1106,7 @@ fn analyze_inner<'a>(
             &root,
             &candidate.working_directory,
             &candidate.engine,
-            executable,
+            preferred_executable.or(executable),
         );
     }
     if candidate.status == "ready"
@@ -1168,6 +1252,14 @@ start "" "F:\Old Tool\MTool.exe" "F:\Old Tool""#,
         let candidate = analyze_game_controlled(&game, &|| false, &|_| {}).unwrap();
         assert_eq!(candidate.save_paths, vec!["<GAME>/Actual/game/saves"]);
         assert_eq!(
+            candidate
+                .recommended_launch
+                .as_ref()
+                .unwrap()
+                .working_directory,
+            "Actual"
+        );
+        assert_eq!(
             candidate.save_paths,
             crate::save_detection::detect_for_engine(
                 temp.path(),
@@ -1198,6 +1290,14 @@ start "" "F:\Old Tool\MTool.exe" "F:\Old Tool""#,
             assert_eq!(launch.working_directory, ".");
             assert!(launch.mtool_loader.is_none());
         }
+        game.main_executable = Some("StartWithTool.bat".into());
+        game.launch_type = "DIRECT".into();
+        let bat = analyze_game_controlled(&game, &|| false, &|_| {})
+            .unwrap()
+            .recommended_launch
+            .unwrap();
+        assert_eq!(bat.launch_type, "DIRECT");
+        assert_eq!(bat.main_executable, game.main_executable);
         let other = temp.path().join("legacy");
         fs::create_dir(&other).unwrap();
         fs::write(other.join("Config.exe"), b"fixture").unwrap();

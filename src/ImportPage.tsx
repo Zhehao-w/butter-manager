@@ -18,6 +18,7 @@ import { api } from './api';
 import { activeJob, useJob } from './useJob';
 import { BrowseButton, Modal, Icon, PageHeader, SearchField } from './ui';
 import {
+  launchFileKind,
   bytesText,
   displayVersion,
   foldCase,
@@ -389,6 +390,7 @@ export function ImportPage({
             };
           else if (
             !next[c.install_path].engine_override &&
+            next[c.install_path].executable === suggestedPlayer(c) &&
             next[c.install_path].engine === 'Unknown' &&
             c.engine !== 'Unknown'
           )
@@ -952,10 +954,10 @@ export function ImportPage({
               const hasLaunchArguments =
                 !toolLaunch &&
                 !choice.external_player &&
-                /\.exe$/i.test(choice.executable) &&
+                launchFileKind(choice.executable) === 'exe' &&
                 !!launchArguments.trim();
               const mtoolIssue =
-                toolLaunch && (!settings.mtool_root || !/\.exe$/i.test(choice.executable));
+                toolLaunch && (!settings.mtool_root || launchFileKind(choice.executable) !== 'exe');
               const issues = [
                 ...(associationIssue ? ['发现可能已有的游戏，请选择关联或明确按新游戏导入。'] : []),
                 ...(saveIssue
@@ -964,7 +966,7 @@ export function ImportPage({
                 ...(toolLaunch && !settings.mtool_root
                   ? ['请先配置公共 MTool，或取消公共 MTool 启动。']
                   : []),
-                ...(toolLaunch && !/\.exe$/i.test(choice.executable)
+                ...(toolLaunch && launchFileKind(choice.executable) !== 'exe'
                   ? ['MTool 需要有效的游戏 EXE，请调整启动文件。']
                   : []),
                 ...(choice.external_player
@@ -1216,20 +1218,34 @@ export function ImportPage({
                               onClick={() =>
                                 void action(async () => {
                                   const file = await api.chooseLaunchFile(source);
-                                  if (file)
-                                    update(
-                                      source,
-                                      isQspFile(file)
-                                        ? {
-                                            engine: 'QSP',
-                                            executable: candidate?.qsp?.recommended_player || '',
-                                            external_player: localQsp(file),
-                                            mtool: false,
-                                          }
-                                        : /\.bat$/i.test(file)
-                                          ? { executable: file, mtool: false }
-                                          : { executable: file },
-                                    );
+                                  if (!file) return;
+                                  if (isQspFile(file)) {
+                                    update(source, {
+                                      engine: 'QSP',
+                                      executable: candidate?.qsp?.recommended_player || '',
+                                      external_player: localQsp(file),
+                                      mtool: false,
+                                    });
+                                    return;
+                                  }
+                                  const exe = launchFileKind(file) === 'exe';
+                                  const engine =
+                                    choice.engine_override || !exe
+                                      ? choice.engine
+                                      : file === suggestedPlayer(candidate)
+                                        ? candidate.engine
+                                        : await api.selectedLaunchEngine(source, file);
+                                  update(source, {
+                                    executable: file,
+                                    engine,
+                                    ...(!exe ? { mtool: false } : {}),
+                                    ...(!choice.engine_override && engine !== choice.engine
+                                      ? {
+                                          mtool_strategy:
+                                            engine === 'RPG Developer Bakin' ? 'BAKIN' : 'INJECT',
+                                        }
+                                      : {}),
+                                  });
                                 })
                               }
                             >
@@ -1262,7 +1278,7 @@ export function ImportPage({
                         )}
                         {!choice.mtool &&
                           !choice.external_player &&
-                          /\.exe$/i.test(choice.executable) && (
+                          launchFileKind(choice.executable) === 'exe' && (
                             <div className="form-grid">
                               <LaunchArgumentsField
                                 value={choice.launch_arguments ?? existing?.launch_arguments ?? ''}

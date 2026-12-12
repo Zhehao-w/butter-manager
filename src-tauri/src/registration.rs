@@ -98,7 +98,10 @@ pub fn prepare(
     }
     // A manual executable choice may belong to another engine; do not transfer its sibling's signature.
     if selection.executable.as_deref() != suggested_exe {
-        candidate.engine = "Unknown".into();
+        candidate.engine = match selection.executable.as_deref() {
+            Some(file) => crate::scanner::selected_engine(&path, file)?,
+            None => "Unknown".into(),
+        };
     }
     let working_directory = paths::executable_directory(selection.executable.as_deref())?;
     paths::working_directory(&path, &working_directory)?;

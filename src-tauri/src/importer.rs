@@ -790,7 +790,12 @@ impl ImportStore {
                 .as_ref()
                 .and_then(|id| games.iter().find(|g| &g.id == id));
             if selection.engine == "Unknown" && !selection.engine_override {
-                if candidate.engine != "Unknown" {
+                if candidate.engine != "Unknown"
+                    && candidate
+                        .executables
+                        .first()
+                        .is_some_and(|e| e.relative_path == selection.executable)
+                {
                     selection.engine = candidate.engine.clone();
                 } else if let Some(game) = existing {
                     selection.engine = game.engine.clone();

@@ -189,6 +189,8 @@ export const api = {
   chooseDirectory: () => invoke<string | null>('choose_directory'),
   chooseWorkingDirectory: (root: string, current: string) =>
     invoke<string | null>('choose_working_directory', { root, current }),
+  selectedLaunchEngine: (root: string, file: string) =>
+    invoke<string>('selected_launch_engine', { root, file }),
   chooseLaunchFile: (root: string) =>
     invoke<string | null>('choose_launch_file', { root, extension: null }),
   choosePlayerFile: (root: string, extension: 'exe' | 'qsp') =>

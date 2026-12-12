@@ -76,8 +76,11 @@ export function versionInput(value: string): string {
 export function displayVersion(value: string): string {
   return versionInput(value) || '-';
 }
-export function isAssociatedFile(value: string | null): boolean {
-  return !!value && !value.toLowerCase().endsWith('.exe');
+export function launchFileKind(value: string | null) {
+  if (!value) return null;
+  if (/\.exe$/i.test(value)) return 'exe';
+  if (/\.bat$/i.test(value)) return 'bat';
+  return 'document';
 }
 
 export const launchFileParent = (file: string | null) =>

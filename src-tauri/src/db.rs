@@ -60,6 +60,13 @@ impl Database {
         }
         Ok(())
     }
+    pub fn manual_launch(&self, id: &str) -> Result<bool> {
+        Ok(self.connection.query_row(
+            "SELECT launch_source='manual' FROM games WHERE id=?1",
+            [id],
+            |row| row.get(0),
+        )?)
+    }
     pub fn version_config(&self, id: &str) -> Result<crate::importer::VersionConfig> {
         let mut config = config_from_game(&self.game(id)?);
         let (engine, launch): (String, String) = self.connection.query_row(

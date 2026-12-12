@@ -4,7 +4,7 @@ import { QspConfiguration } from './QspConfiguration';
 import { localQsp } from './qsp';
 import { BrowseButton, CardTitle, Modal } from './ui';
 import { DeleteGameDialog } from './DeleteGameDialog';
-import { isAssociatedFile, launchFileParent } from './library';
+import { launchFileKind, launchFileParent } from './library';
 import type { Game, DeleteReport, LibraryPathCheck, RelocateGame } from './types';
 
 export const pathStateText: Record<LibraryPathCheck['state'], string> = {
@@ -118,9 +118,10 @@ export function RelocationEditor({
                       ...plan,
                       main_executable: file,
                       working_directory: launchFileParent(file),
-                      launch_type: isAssociatedFile(file) ? 'DIRECT' : plan.launch_type,
+                      launch_type:
+                        file && launchFileKind(file) !== 'exe' ? 'DIRECT' : plan.launch_type,
                       mtool_target_exe:
-                        plan.launch_type === 'MTOOL' && file && !isAssociatedFile(file)
+                        plan.launch_type === 'MTOOL' && file && launchFileKind(file) === 'exe'
                           ? file
                           : plan.mtool_target_exe,
                     });
@@ -136,9 +137,10 @@ export function RelocationEditor({
                         ...plan,
                         main_executable: file,
                         working_directory: launchFileParent(file),
-                        launch_type: isAssociatedFile(file) ? 'DIRECT' : plan.launch_type,
+                        launch_type:
+                          file && launchFileKind(file) !== 'exe' ? 'DIRECT' : plan.launch_type,
                         mtool_target_exe:
-                          plan.launch_type === 'MTOOL' && !isAssociatedFile(file)
+                          plan.launch_type === 'MTOOL' && launchFileKind(file) === 'exe'
                             ? file
                             : plan.mtool_target_exe,
                       });

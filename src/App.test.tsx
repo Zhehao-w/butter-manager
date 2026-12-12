@@ -3216,7 +3216,21 @@ describe('iteration interactions', () => {
     fireEvent.change(within(modal).getByRole('combobox', { name: '游戏引擎' }), {
       target: { value: 'Unity' },
     });
-    response.changes = [{ ...candidate, registered_id: game.id, engine: 'WOLF RPG Editor' }];
+    response.changes = [
+      {
+        ...candidate,
+        registered_id: game.id,
+        engine: 'WOLF RPG Editor',
+        recommended_launch: {
+          main_executable: 'main-v1.2.exe',
+          working_directory: '.',
+          launch_type: 'DIRECT',
+          external_player: null,
+          mtool_target_exe: null,
+          mtool_loader: null,
+        },
+      },
+    ];
     fireEvent.click(within(modal).getByRole('button', { name: '分析游戏配置' }));
     await within(modal).findByText('已填入分析结果，请检查后保存资料。');
     showDetailTab('启动配置');

@@ -1,5 +1,5 @@
 import type { ExternalPlayer, Game, ScanCandidate } from './types';
-import { isAssociatedFile } from './library';
+import { launchFileKind } from './library';
 export const isQspFile = (file: string | null): boolean => !!file && /\.qsp$/i.test(file);
 
 export const localQsp = (file: string | null = null): ExternalPlayer => ({
@@ -24,6 +24,8 @@ export const launchLabel = (game: Game): string =>
     ? 'QSP 播放器'
     : game.launch_type === 'MTOOL'
       ? 'MTool'
-      : isAssociatedFile(game.main_executable)
-        ? '默认应用'
-        : '直接启动';
+      : launchFileKind(game.main_executable) === 'bat'
+        ? 'BAT 启动'
+        : launchFileKind(game.main_executable) === 'document'
+          ? '默认应用'
+          : '直接启动';

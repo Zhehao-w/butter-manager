@@ -749,10 +749,12 @@ describe('batch import flow', () => {
     await expandSettings('游戏关联');
     fireEvent.click(screen.getByRole('button', { name: '关联：Game' }));
     expect(issues.style.minHeight).toBe('21px');
+    vi.mocked(api.selectedLaunchEngine).mockResolvedValue('Unity');
     vi.mocked(api.chooseLaunchFile).mockResolvedValue('replacement.exe');
     await expandSettings('启动配置');
     fireEvent.click(screen.getByRole('button', { name: '更改启动文件' }));
     await waitFor(() => expect(screen.queryByText('请手工选择启动文件。')).toBeNull());
+    expect(api.selectedLaunchEngine).toHaveBeenCalledWith(expect.any(String), 'replacement.exe');
     expect(issues.style.minHeight).toBe('21px');
     expect(screen.getByRole('button', { name: '收起设置' }).getAttribute('aria-expanded')).toBe(
       'true',

@@ -9,6 +9,24 @@ use uuid::Uuid;
 
 mod organization;
 
+fn rebase_save_paths(
+    tx: &rusqlite::Transaction<'_>,
+    game: &Game,
+    old: &Path,
+    new: &Path,
+) -> Result<()> {
+    for path in &game.save_paths {
+        let rebased = crate::maintenance::rebase_save(path, old, new);
+        if rebased != *path {
+            tx.execute(
+                "UPDATE save_paths SET path=?3 WHERE game_id=?1 AND path=?2",
+                params![game.id, path, rebased],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 pub struct Database {
     connection: Connection,
 }
@@ -233,16 +251,7 @@ impl Database {
                 params![id, value, source],
             )?;
         }
-        for path in &game.save_paths {
-            let rebased =
-                crate::maintenance::rebase_save(path, Path::new(&from.install_path), &root);
-            if rebased != *path {
-                tx.execute(
-                    "UPDATE save_paths SET path=?3 WHERE game_id=?1 AND path=?2",
-                    params![id, path, rebased],
-                )?;
-            }
-        }
+        rebase_save_paths(&tx, &game, Path::new(&from.install_path), &root)?;
         tx.commit()?;
         Ok(())
     }
@@ -614,150 +623,94 @@ impl Database {
     }
 
     pub fn sync_mtool_defaults(&mut self, candidates: &[ScanCandidate]) -> Result<Vec<Game>> {
-        let mut eligible = vec![];
-        let mut qsp_ids = vec![];
-        let mut bakin_ids = vec![];
-        let mut save_candidates = vec![];
-        let mut engine_candidates = vec![];
-        for candidate in candidates.iter().filter(|c| c.status == "ready") {
-            let Some(id) = &candidate.registered_id else {
-                continue;
-            };
-            let game = self.game(id)?;
+        let ready: std::collections::HashMap<_, _> = candidates
+            .iter()
+            .filter(|c| c.status == "ready")
+            .filter_map(|c| Some((c.registered_id.as_ref()?, c)))
+            .collect();
+        let games = self.games_by_ids(&ready.keys().map(|id| (*id).clone()).collect::<Vec<_>>())?;
+        let manual = self
+            .connection
+            .prepare("SELECT id FROM games WHERE launch_source='manual'")?
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<std::collections::HashSet<_>>>()?;
+        let tx = self.connection.transaction()?;
+        let mut changed_ids = vec![];
+        for mut game in games {
+            let id = &game.id;
+            let candidate = ready[id];
             if game.install_path != candidate.install_path {
                 continue;
             }
-            if game.engine == "Unknown" && candidate.engine != "Unknown" {
-                engine_candidates.push((id.clone(), candidate.engine.clone()));
+            let root = Path::new(&game.install_path);
+            let bakin = candidate.engine == "RPG Developer Bakin";
+            let mut changed = false;
+            // Unknown can always be filled. Refresh known engines only for verified upgrades.
+            let verified_qsp = candidate.engine == "QSP"
+                && candidate.qsp.as_ref().is_some_and(|q| {
+                    q.game_files
+                        .iter()
+                        .any(|f| contained_file(root, f, "qsp").is_ok())
+                });
+            if game.engine != candidate.engine && candidate.engine != "Unknown"
+                && (game.engine == "Unknown" || bakin || verified_qsp)
+                && tx.execute(
+                    "UPDATE games SET engine=?2,engine_source='detected' WHERE id=?1 AND (engine='Unknown' OR engine_source!='manual')",
+                    params![id,candidate.engine],
+                )? > 0 {
+                game.engine.clone_from(&candidate.engine);
+                changed = true;
+            }
+            if candidate.mtool_detected
+                && candidate.qsp.is_none()
+                && !manual.contains(id)
+                && game.launch_type == "DIRECT"
+                && game
+                    .main_executable
+                    .as_deref()
+                    .is_some_and(|exe| contained_file(root, exe, "exe").is_ok())
+            {
+                tx.execute("UPDATE games SET launch_type='MTOOL',mtool_target_exe=main_executable,mtool_loader=NULL,working_directory='.',launch_source='detected' WHERE id=?1",[id])?;
+                game.launch_type = "MTOOL".into();
+                game.mtool_target_exe.clone_from(&game.main_executable);
+                game.working_directory = ".".into();
+                changed = true;
+            }
+            if bakin
+                && game.engine == candidate.engine
+                && game.launch_type == "MTOOL"
+                && game.mtool_strategy == crate::domain::MToolStrategy::Inject
+            {
+                tx.execute(
+                    "UPDATE games SET mtool_strategy='BAKIN',working_directory='.' WHERE id=?1",
+                    [id],
+                )?;
+                game.working_directory = ".".into();
+                changed = true;
             }
             if game.save_paths.is_empty() {
-                save_candidates.push(game);
+                for path in crate::save_detection::detect_for_engine(
+                    root,
+                    &game.working_directory,
+                    &game.engine,
+                    game.game_executable(),
+                ) {
+                    tx.execute(
+                        "INSERT OR IGNORE INTO save_paths(id,game_id,path) VALUES(?1,?2,?3)",
+                        params![Uuid::new_v4().to_string(), id, path],
+                    )?;
+                    changed = true;
+                }
             }
-        }
-        for candidate in candidates
-            .iter()
-            .filter(|c| c.status == "ready" && c.qsp.is_some() && c.engine == "QSP")
-        {
-            let Some(id) = &candidate.registered_id else {
-                continue;
-            };
-            let game = self.game(id)?;
-            if game.install_path == candidate.install_path
-                && candidate
-                    .qsp
-                    .as_ref()
-                    .unwrap()
-                    .game_files
-                    .iter()
-                    .any(|file| contained_file(Path::new(&game.install_path), file, "qsp").is_ok())
-            {
-                qsp_ids.push(id.clone());
-            }
-        }
-        for candidate in candidates
-            .iter()
-            .filter(|c| c.status == "ready" && c.engine == "RPG Developer Bakin")
-        {
-            let Some(id) = &candidate.registered_id else {
-                continue;
-            };
-            let game = self.game(id)?;
-            if game.install_path == candidate.install_path {
-                bakin_ids.push(id.clone());
-            }
-        }
-        for candidate in candidates
-            .iter()
-            .filter(|c| c.mtool_detected && c.qsp.is_none() && c.status == "ready")
-        {
-            let Some(id) = &candidate.registered_id else {
-                continue;
-            };
-            let game = self.game(id)?;
-            let source: String = self.connection.query_row(
-                "SELECT launch_source FROM games WHERE id=?1",
-                [id],
-                |r| r.get(0),
-            )?;
-            if source == "manual"
-                || game.launch_type != "DIRECT"
-                || game.install_path != candidate.install_path
-            {
-                continue;
-            }
-            let Some(exe) = game.main_executable.as_deref() else {
-                continue;
-            };
-            if contained_file(Path::new(&game.install_path), exe, "exe").is_err() {
-                continue;
-            }
-            eligible.push(game);
-        }
-        let transaction = self.connection.transaction()?;
-        let mut changed_ids = vec![];
-        for (id, engine) in engine_candidates {
-            // Unknown is a missing value, even when an old import marked it manual.
-            if transaction.execute("UPDATE games SET engine=?2,engine_source='detected',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1 AND engine='Unknown'", params![id, engine])? > 0 {
-                changed_ids.push(id);
-            }
-        }
-        for id in qsp_ids {
-            // A complete scan can refresh detected engines, but never a manual engine or launch.
-            if transaction.execute("UPDATE games SET engine='QSP',engine_source='detected',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1 AND engine!='QSP' AND engine_source!='manual'", [&id])? > 0 {
-                changed_ids.push(id);
-            }
-        }
-        for id in &bakin_ids {
-            // Keep explicitly selected other engines; old Import may have marked Unknown manual.
-            if transaction.execute("UPDATE games SET engine='RPG Developer Bakin',engine_source='detected',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1 AND engine!='RPG Developer Bakin' AND (engine_source!='manual' OR engine='Unknown')", [id])? > 0 {
-                changed_ids.push(id.clone());
-            }
-        }
-        for game in &eligible {
-            transaction.execute("UPDATE games SET launch_type='MTOOL',mtool_target_exe=main_executable,mtool_loader=NULL,working_directory='.',launch_source='detected',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1", [&game.id])?;
-            changed_ids.push(game.id.clone());
-        }
-        for id in bakin_ids {
-            // Bakin uses its dedicated launcher, including games just switched to MTool above.
-            // Keep target, arguments, inactive loader and the user's launch provenance intact.
-            if transaction.execute("UPDATE games SET mtool_strategy='BAKIN',working_directory='.',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1 AND engine='RPG Developer Bakin' AND launch_type='MTOOL' AND mtool_strategy='INJECT'", [&id])? > 0 && !changed_ids.contains(&id) {
-                changed_ids.push(id);
-            }
-        }
-        for game in save_candidates {
-            // Use the saved configuration, including automatic defaults refreshed above.
-            // The scan's default launch candidate may not match the user's selected EXE.
-            let (work, engine, executable): (String, String, Option<String>) = transaction
-                .query_row(
-                    "SELECT working_directory,engine,CASE WHEN launch_type='MTOOL' THEN COALESCE(mtool_target_exe, main_executable) ELSE main_executable END FROM games WHERE id=?1",
-                    [&game.id],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            if changed {
+                tx.execute(
+                    "UPDATE games SET updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1",
+                    [id],
                 )?;
-            let paths = crate::save_detection::detect_for_engine(
-                Path::new(&game.install_path),
-                &work,
-                &engine,
-                executable.as_deref(),
-            );
-            if paths.is_empty() {
-                continue;
-            }
-            let id = game.id;
-            for path in paths {
-                transaction.execute(
-                    "INSERT OR IGNORE INTO save_paths(id,game_id,path) VALUES(?1,?2,?3)",
-                    params![Uuid::new_v4().to_string(), id, path],
-                )?;
-            }
-            transaction.execute(
-                "UPDATE games SET updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1",
-                [&id],
-            )?;
-            if !changed_ids.contains(&id) {
-                changed_ids.push(id);
+                changed_ids.push(game.id);
             }
         }
-        transaction.commit()?;
+        tx.commit()?;
         self.games_by_ids(&changed_ids)
     }
 
@@ -828,16 +781,7 @@ impl Database {
                 }
             ],
         )?;
-        for path in &game.save_paths {
-            let rebased =
-                crate::maintenance::rebase_save(path, Path::new(&game.install_path), &root);
-            if rebased != *path {
-                transaction.execute(
-                    "UPDATE save_paths SET path=?3 WHERE game_id=?1 AND path=?2",
-                    params![game.id, path, rebased],
-                )?;
-            }
-        }
+        rebase_save_paths(&transaction, &game, Path::new(&game.install_path), &root)?;
         transaction.commit()?;
         self.game(&game.id)
     }
@@ -891,6 +835,8 @@ impl Database {
         if revision != plan.revision {
             return Err(Error::Validation("数据库已变化，请重新预览迁移".into()));
         }
+        let games: std::collections::HashMap<_, _> =
+            plan.games.iter().map(|game| (&game.id, game)).collect();
         let mut migrated = 0;
         for item in plan.view.items.iter().filter(|item| item.reason.is_none()) {
             let new = item
@@ -900,24 +846,10 @@ impl Database {
             if tx.execute("UPDATE games SET install_path=?2,install_path_key=?3 WHERE id=?1 AND install_path=?4", params![item.id, new, path_key(Path::new(new))?, item.old_path])? != 1 {
                 return Err(Error::Validation("游戏路径已变化，请重新预览迁移".into()));
             }
-            let game = plan
-                .games
-                .iter()
-                .find(|game| game.id == item.id)
+            let game = games
+                .get(&item.id)
                 .ok_or_else(|| Error::Validation("迁移游戏不存在".into()))?;
-            for path in &game.save_paths {
-                let rebased = crate::maintenance::rebase_save(
-                    path,
-                    Path::new(&item.old_path),
-                    Path::new(new),
-                );
-                if rebased != *path {
-                    tx.execute(
-                        "UPDATE save_paths SET path=?3 WHERE game_id=?1 AND path=?2",
-                        params![item.id, path, rebased],
-                    )?;
-                }
-            }
+            rebase_save_paths(&tx, game, Path::new(&item.old_path), Path::new(new))?;
             migrated += 1;
         }
         tx.execute(

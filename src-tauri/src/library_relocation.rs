@@ -81,25 +81,7 @@ fn absolute(value: &str) -> Result<PathBuf> {
 }
 pub(crate) fn remap(value: &str, old: &Path, new: &Path) -> Result<Option<PathBuf>> {
     let path = absolute(value)?;
-    let parts = path.components().collect::<Vec<_>>();
-    let prefix = old.components().collect::<Vec<_>>();
-    if parts.len() < prefix.len()
-        || !parts.iter().zip(&prefix).all(|(a, b)| {
-            if cfg!(windows) {
-                a.as_os_str().to_string_lossy().to_lowercase()
-                    == b.as_os_str().to_string_lossy().to_lowercase()
-            } else {
-                a == b
-            }
-        })
-    {
-        return Ok(None);
-    }
-    let suffix: PathBuf = parts[prefix.len()..]
-        .iter()
-        .map(|part| part.as_os_str())
-        .collect();
-    Ok(Some(new.join(suffix)))
+    Ok(crate::paths::remap_prefix(&path, old, new))
 }
 #[derive(Default)]
 struct Checks {

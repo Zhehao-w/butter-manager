@@ -495,28 +495,8 @@ pub fn rebase_save(path: &str, old: &Path, new: &Path) -> String {
     {
         return path.into();
     }
-    let old_components: Vec<_> = old.components().collect();
-    let components: Vec<_> = path_ref.components().collect();
-    if components.len() < old_components.len() {
-        return path.into();
-    }
-    let matches = components.iter().zip(&old_components).all(|(a, b)| {
-        if cfg!(windows) {
-            a.as_os_str().to_string_lossy().to_lowercase()
-                == b.as_os_str().to_string_lossy().to_lowercase()
-        } else {
-            a == b
-        }
-    });
-    if !matches {
-        return path.into();
-    }
-    let suffix: std::path::PathBuf = components
-        .iter()
-        .skip(old_components.len())
-        .map(|c| c.as_os_str())
-        .collect();
-    new.join(suffix).display().to_string()
+    crate::paths::remap_prefix(path_ref, old, new)
+        .map_or_else(|| path.into(), |p| p.display().to_string())
 }
 
 pub fn check_mtool(settings: &Settings) -> Vec<ToolCheck> {

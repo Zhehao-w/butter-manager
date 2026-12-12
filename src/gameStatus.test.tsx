@@ -10,32 +10,9 @@ import {
   matchesFilters,
 } from './gameStatus';
 import { useLibraryLayout, useSavedSort } from './preferences';
-import type { Game } from './types';
 
-export const statusGame: Game = {
-  mtool_strategy: 'INJECT',
-  launch_arguments: '',
-  id: 'g',
-  canonical_title: 'Game',
-  display_title: 'Game',
-  install_path: 'D:/Games/Game',
-  working_directory: '.',
-  current_version: 'Unknown',
-  version_source: 'manual',
-  main_executable: 'Game.exe',
-  engine: 'Unity',
-  launch_type: 'DIRECT',
-  mtool_target_exe: null,
-  mtool_loader: null,
-  created_at: '',
-  updated_at: '',
-  last_launched_at: null,
-  play_status: 'UNPLAYED',
-  favorite: false,
-  tags: [],
-  aliases: [],
-  save_paths: [],
-};
+import { makeGame } from './testing/fixtures';
+const statusGame = makeGame({ id: 'g', engine: 'Unity', install_path: 'D:/Games/Game' });
 describe('library status and preferences', () => {
   it('combines favorites and all selected tag IDs with existing engine, mode and play filters', () => {
     const game = {

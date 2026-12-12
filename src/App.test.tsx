@@ -137,6 +137,14 @@ describe('library organization', () => {
     const row = screen.getByRole('row', { name: new RegExp(game.display_title) });
     expect(row.textContent).toContain('已通关');
     expect(row.textContent).toContain('汉化');
+    vi.mocked(api.setPlayStatuses).mockResolvedValueOnce([{ ...tagged, play_status: 'PLAYING' }]);
+    fireEvent.click(within(row).getByRole('button', { name: /修改游玩状态/ }));
+    fireEvent.click(within(row).getByRole('button', { name: '正在玩' }));
+    await waitFor(() =>
+      expect(within(row).getByRole('button', { name: /修改游玩状态/ }).textContent).toBe('正在玩'),
+    );
+    expect(api.setPlayStatuses).toHaveBeenLastCalledWith([game.id], 'PLAYING');
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(row.textContent).toContain('Unity');
   });
   it('blocks favorites and batch edits until a successful launch request finishes', async () => {

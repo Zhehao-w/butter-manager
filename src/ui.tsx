@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef } from 'react';
+import { useState, useId, useLayoutEffect, useRef } from 'react';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import type { Game } from './types';
 import libraryIcon from './assets/lucide/gamepad-2.svg';
@@ -69,6 +69,99 @@ const iconAssets = {
   star: starIcon,
 };
 export type IconName = keyof typeof iconAssets;
+// Use the WebView top layer so virtual rows and scroll containers cannot clip the menu.
+export function QuickMenu({
+  label,
+  trigger,
+  children,
+  className,
+  disabled,
+}: {
+  label: string;
+  trigger: ReactNode;
+  children: ReactNode | (() => ReactNode);
+  className: string;
+  disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const menu = panel.current!;
+    const button = anchor.current!;
+    if (typeof menu.showPopover === 'function') {
+      menu.popover = 'auto';
+      menu.showPopover();
+    }
+    const box = button.getBoundingClientRect();
+    menu.style.left =
+      Math.max(8, Math.min(box.left, window.innerWidth - menu.offsetWidth - 8)) + 'px';
+    menu.style.top =
+      (box.bottom + menu.offsetHeight + 8 < window.innerHeight
+        ? box.bottom + 5
+        : box.top - menu.offsetHeight - 5) + 'px';
+    menu.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
+    const close = () => setOpen(false);
+    window.addEventListener('resize', close);
+    window.addEventListener('scroll', close, true);
+    return () => {
+      window.removeEventListener('resize', close);
+      window.removeEventListener('scroll', close, true);
+    };
+  }, [open]);
+  return (
+    <>
+      <button
+        type="button"
+        ref={anchor}
+        className={className}
+        aria-label={label}
+        title={label}
+        disabled={disabled}
+        aria-expanded={open}
+        onClick={(event) => {
+          event.stopPropagation();
+          setOpen(!open);
+        }}
+      >
+        {trigger}
+      </button>
+      {open && (
+        <div
+          ref={panel}
+          role="group"
+          aria-label={label}
+          className="quick-menu"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              anchor.current?.focus({ preventScroll: true });
+              setOpen(false);
+            }
+          }}
+          onToggle={(e) => {
+            if (e.newState === 'closed') setOpen(false);
+          }}
+          onBlur={(e) => {
+            if (e.relatedTarget !== anchor.current && !e.currentTarget.contains(e.relatedTarget))
+              setOpen(false);
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+            if ((e.target as Element).closest('button')) {
+              anchor.current?.focus({ preventScroll: true });
+              setOpen(false);
+            }
+          }}
+        >
+          {typeof children === 'function' ? children() : children}
+        </div>
+      )}
+    </>
+  );
+}
+
 export function SearchField({
   label,
   placeholder,
@@ -323,7 +416,9 @@ export function Modal({
                 ? '筛选内容'
                 : variant === 'record'
                   ? '导入记录内容'
-                  : '游戏详情内容'
+                  : variant === 'detail'
+                    ? '游戏详情内容'
+                    : title + '内容'
           }
         >
           {children}

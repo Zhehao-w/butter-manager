@@ -26,6 +26,7 @@ import {
   SearchField,
   SortField,
   BrowseButton,
+  QuickMenu,
 } from './ui';
 import { iconLicense, virtualLicense } from './iconCredits';
 import {
@@ -164,6 +165,15 @@ function LaunchButton({
 }
 
 export default function App() {
+  const [compactTools, setCompactTools] = useState(
+    () => window.matchMedia?.('(max-width: 1080px)').matches ?? false,
+  );
+  useEffect(() => {
+    const media = window.matchMedia?.('(max-width: 1080px)');
+    const resize = () => setCompactTools(media.matches);
+    media?.addEventListener?.('change', resize);
+    return () => media?.removeEventListener?.('change', resize);
+  }, []);
   useEffect(() => {
     const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
     if (favicon) favicon.href = appIcon;
@@ -811,6 +821,71 @@ export default function App() {
       />
     );
   }
+  const libraryActions = (
+    <>
+      {' '}
+      <button
+        aria-pressed={issuesOnly}
+        className={`issues-filter ${issuesOnly ? 'active' : ''}`}
+        disabled={!problemCount && !issuesOnly}
+        onClick={() => setIssuesOnly(!issuesOnly)}
+      >
+        需处理 ({problemCount})
+      </button>
+      <button
+        type="button"
+        className={`library-selection-toggle ${selectionMode ? 'active' : ''}`}
+        title={selectionMode ? '结束选择' : '批量选择'}
+        aria-label={selectionMode ? '结束选择' : '批量选择'}
+        aria-pressed={selectionMode}
+        disabled={organizationBusy || taskActive}
+        onClick={() => {
+          setSelectionMode(!selectionMode);
+          setLibrarySelected(new Set());
+        }}
+      >
+        <Icon name="check" size={16} />
+        <span className="toolbar-label">{selectionMode ? '结束选择' : '批量选择'}</span>
+      </button>
+      <select
+        className={`library-playing-sort${playingFirst ? ' active' : ''}`}
+        aria-label="正在玩优先排序"
+        value={playingFirst ? playingRule : 'none'}
+        onChange={(event) => {
+          const value = event.target.value;
+          setSortPriority(value === 'none' ? 'none' : 'playing');
+          if (value !== 'none' && value !== 'restore') {
+            setPlayingRule(value as LibrarySort | 'follow');
+          }
+        }}
+      >
+        <option value="none">正在玩 · 不优先</option>
+        {!playingFirst && playingRule !== 'follow' && (
+          <option value="restore">正在玩 · 恢复上次</option>
+        )}
+        <option value="follow">正在玩 · 跟随主排序</option>
+        {librarySortOptions.map(([value, , label]) => (
+          <option key={value} value={value}>
+            正在玩 · {label}
+          </option>
+        ))}
+      </select>
+    </>
+  );
+  function libraryStatus(game: Game) {
+    return (
+      <PlayBadge
+        game={game}
+        disabled={taskActive || playStatusSaving || organizationBusy || launchingIds.size > 0}
+        onChange={
+          selectionMode
+            ? undefined
+            : (status) =>
+                void savePlayStatus(game.id, status).catch((reason) => setError(String(reason)))
+        }
+      />
+    );
+  }
   function itemControls(game: Game) {
     return (
       <span className="library-item-controls">
@@ -1187,51 +1262,21 @@ export default function App() {
                       setOtherEnginesOnly(false);
                     }}
                   />
-                  <button
-                    aria-pressed={issuesOnly}
-                    className={`issues-filter ${issuesOnly ? 'active' : ''}`}
-                    disabled={!problemCount && !issuesOnly}
-                    onClick={() => setIssuesOnly(!issuesOnly)}
-                  >
-                    需处理 ({problemCount})
-                  </button>
-                  <button
-                    type="button"
-                    className={`library-selection-toggle ${selectionMode ? 'active' : ''}`}
-                    aria-pressed={selectionMode}
-                    disabled={organizationBusy || taskActive}
-                    onClick={() => {
-                      setSelectionMode(!selectionMode);
-                      setLibrarySelected(new Set());
-                    }}
-                  >
-                    <Icon name="check" size={16} />
-                    {selectionMode ? '结束选择' : '批量选择'}
-                  </button>
-                  <div className="library-sort-controls">
-                    <select
-                      className={`library-playing-sort${playingFirst ? ' active' : ''}`}
-                      aria-label="正在玩优先排序"
-                      value={playingFirst ? playingRule : 'none'}
-                      onChange={(event) => {
-                        const value = event.target.value;
-                        setSortPriority(value === 'none' ? 'none' : 'playing');
-                        if (value !== 'none' && value !== 'restore') {
-                          setPlayingRule(value as LibrarySort | 'follow');
-                        }
-                      }}
+                  {compactTools ? (
+                    <QuickMenu
+                      label="更多游戏库操作"
+                      className={
+                        'library-more' +
+                        (selectionMode || issuesOnly || playingFirst ? ' active' : '')
+                      }
+                      trigger={selectionMode ? '选择中' : '更多'}
                     >
-                      <option value="none">正在玩 · 不优先</option>
-                      {!playingFirst && playingRule !== 'follow' && (
-                        <option value="restore">正在玩 · 恢复上次</option>
-                      )}
-                      <option value="follow">正在玩 · 跟随主排序</option>
-                      {librarySortOptions.map(([value, , label]) => (
-                        <option key={value} value={value}>
-                          正在玩 · {label}
-                        </option>
-                      ))}
-                    </select>
+                      {libraryActions}
+                    </QuickMenu>
+                  ) : (
+                    libraryActions
+                  )}
+                  <div className="library-sort-controls">
                     <SortField
                       label="游戏排序"
                       value={sort}
@@ -1392,7 +1437,7 @@ export default function App() {
                           onClick={(event) => {
                             if (
                               (event.target as Element).closest(
-                                '.library-play-button, .library-item-controls',
+                                '.library-play-button, .library-item-controls, button.play-status, .quick-menu',
                               )
                             )
                               return;
@@ -1409,7 +1454,7 @@ export default function App() {
                                   {g.display_title}
                                 </button>
                                 <div className="game-status-line">
-                                  <PlayBadge game={g} />
+                                  {libraryStatus(g)}
                                   <PathBadge check={pathChecks[g.id]} />
                                   <GameTags tags={g.tags} />
                                 </div>
@@ -1495,7 +1540,7 @@ export default function App() {
                               onClick={(event) => {
                                 if (
                                   (event.target as Element).closest(
-                                    '.library-play-button, .library-item-controls',
+                                    '.library-play-button, .library-item-controls, button.play-status, .quick-menu',
                                   )
                                 )
                                   return;
@@ -1514,7 +1559,7 @@ export default function App() {
                                 {g.display_title}
                               </button>
                               <div className="game-status-line">
-                                <PlayBadge game={g} />
+                                {libraryStatus(g)}
                                 <PathBadge check={pathChecks[g.id]} />
                               </div>
                               <div className="card-badges">
@@ -3206,6 +3251,7 @@ function GameDetail({
     JSON.stringify(draft.tags ?? []) !== JSON.stringify(game.tags) ||
     aliases !== game.aliases.join('\n') ||
     saves !== game.save_paths.join('\n');
+  const copiedPath = '游戏目录路径已复制。';
   const detailStatus = detailNotice?.message || analysisNotice;
   const close = () => {
     if (busy || pendingStatus.current) return;
@@ -3303,10 +3349,27 @@ function GameDetail({
       variant="detail"
       footer={
         <div className="detail-status-footer">
-          <span className="detail-footer-path" title={game.install_path}>
-            <Icon name="folder" size={14} />
+          <button
+            type="button"
+            className="detail-footer-path"
+            title={'复制路径 · ' + game.install_path}
+            aria-label="复制游戏目录路径"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(game.install_path);
+                setMessage(copiedPath);
+              } catch {
+                setMessage('复制失败，请手动复制游戏目录路径。');
+              }
+            }}
+          >
+            {detailNotice?.message === copiedPath ? (
+              <SaveSuccessMark />
+            ) : (
+              <Icon name="folder" size={14} />
+            )}
             <span>{game.install_path}</span>
-          </span>
+          </button>
           <span
             className={`detail-save-status ${dirty ? 'is-dirty' : ''}`}
             role="status"

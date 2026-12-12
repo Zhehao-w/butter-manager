@@ -880,7 +880,7 @@ button.game-link:focus-visible {
   align-items: center;
   gap: 8px;
 }
-.library-sort-controls > .library-playing-sort {
+.library-controls > .library-playing-sort {
   flex: none;
   width: 144px;
   height: var(--toolbar-control-height);
@@ -3548,6 +3548,112 @@ button.library-play-button:active:not(:disabled) {
   margin-bottom: 12px;
 }
 
+@media (max-width: 1280px) {
+  .library-controls > button .toolbar-label,
+  .library .quick-filter-label {
+    display: none;
+  }
+  .library-controls > .library-selection-toggle,
+  .library-controls > .library-filter-trigger {
+    padding-inline: 10px;
+  }
+  .library > .library-toolbar .search {
+    min-width: 144px;
+  }
+}
+@media (max-width: 960px) {
+  .library-sort-controls .sort-control {
+    font-size: 0;
+    gap: 0;
+  }
+  .library-sort-controls .sort-control select {
+    width: 126px;
+    font-size: 12px;
+    padding-inline: 8px 20px;
+    background-position: right 6px center;
+  }
+  .library-toolbar .view-toggle button {
+    width: 32px;
+    padding: 4px;
+  }
+  .library > .library-toolbar .search input {
+    padding-right: 25px;
+  }
+}
+.library-more.active {
+  color: var(--accent);
+  background: #edf5ff;
+  border-color: #aacaf5;
+}
+.quick-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fbfdff;
+  color: var(--text);
+  box-shadow: 0 8px 26px #25497825;
+}
+.quick-menu:not([popover]),
+.quick-menu:popover-open {
+  display: grid;
+  gap: 3px;
+}
+.quick-menu button {
+  justify-content: flex-start;
+  min-height: 32px;
+  min-width: 120px;
+  padding: 6px 10px;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+}
+.quick-menu button[aria-pressed='true'] {
+  color: #1764c5;
+  background: #e8f2ff;
+}
+.quick-menu button .icon:last-child:not(:first-child) {
+  margin-left: auto;
+}
+.quick-menu select {
+  width: 170px;
+}
+.library button.play-status {
+  border: none;
+  box-shadow: none;
+  min-height: 0;
+  height: 20px;
+  cursor: pointer;
+}
+.library button.play-status:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.detail-actions > button:not(.primary, .save-editor-entry, :hover) {
+  background: #ffffffdc;
+  border-color: #dce8fa;
+  color: #385477;
+  box-shadow: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .quick-menu:popover-open {
+    animation: menu-enter 120ms ease-out;
+  }
+  .library button.play-status,
+  .quick-filter-chip {
+    transition-duration: 150ms;
+  }
+  .save-editor-field {
+    transition: background-color 180ms ease;
+  }
+}
+@keyframes menu-enter {
+  from {
+    opacity: 0;
+    translate: 0 -3px;
+  }
+}
 .library-quick-filters {
   display: flex;
   align-items: center;
@@ -4629,7 +4735,16 @@ tbody tr:not(:last-child) td {
   line-height: 18px;
   color: #788ba7;
 }
-.detail-footer-path {
+button.detail-footer-path {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  justify-content: flex-start;
+  min-height: 24px;
+  padding: 2px 4px;
+  box-shadow: none;
+
   display: flex;
   align-items: center;
   gap: 7px;
@@ -4755,12 +4870,14 @@ tbody tr:not(:last-child) td {
   .workspace {
     padding: 24px 20px 6px;
   }
-  .library-toolbar .search {
-    flex-basis: 60%;
+  .library > .library-toolbar {
+    gap: 6px;
+  }
+  .library > .library-toolbar .search {
+    min-width: 130px;
   }
   .library-controls {
-    flex: 1;
-    justify-content: flex-end;
+    gap: 6px;
   }
   .page-heading .header-actions {
     gap: 8px;

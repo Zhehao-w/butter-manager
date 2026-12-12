@@ -1,7 +1,7 @@
 import { engineLabel, supportedEngines } from './engines';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { launchLabel } from './qsp';
-import { engineTone, Icon, Modal } from './ui';
+import { engineTone, Icon, Modal, QuickMenu } from './ui';
 import type { IconName } from './ui';
 import type { Game, LibraryTag, PlayStatus } from './types';
 
@@ -15,11 +15,12 @@ const playAppearance: Record<PlayStatus, { icon: IconName; tone: string }> = {
   PLAYING: { icon: 'play', tone: 'playing' },
   COMPLETED: { icon: 'flag', tone: 'teal' },
 };
-export const launchModes = ['直接启动', '默认应用', 'MTool', 'QSP 播放器'] as const;
+export const launchModes = ['直接启动', 'BAT 启动', '默认应用', 'MTool', 'QSP 播放器'] as const;
 export const launchTone = (label: string) =>
   ({
     直接启动: 'direct',
     默认应用: 'associated',
+    'BAT 启动': 'direct',
     MTool: 'mtool',
     '公共 MTool': 'mtool',
     'QSP 播放器': 'qsp',
@@ -28,9 +29,43 @@ export function LaunchBadge({ game, label }: { game?: Game; label?: string }) {
   const text = label ?? (game ? launchLabel(game) : '直接启动');
   return <span className={`mode launch-${launchTone(text)}`}>{text}</span>;
 }
-export function PlayBadge({ game }: { game: Game }) {
+export function PlayBadge({
+  game,
+  onChange,
+  disabled,
+}: {
+  game: Game;
+  onChange?: (status: PlayStatus) => void;
+  disabled?: boolean;
+}) {
   const status = game.play_status ?? (game.last_launched_at ? 'PLAYING' : 'UNPLAYED');
-  return <span className={`play-status play-${status.toLowerCase()}`}>{playLabels[status]}</span>;
+  const className = 'play-status play-' + status.toLowerCase();
+  if (!onChange) return <span className={className}>{playLabels[status]}</span>;
+  return (
+    <QuickMenu
+      className={className}
+      trigger={playLabels[status]}
+      disabled={disabled}
+      label={game.display_title + ' · 修改游玩状态（' + playLabels[status] + '）'}
+    >
+      {() =>
+        (Object.keys(playLabels) as PlayStatus[]).map((key) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={key === status}
+            onClick={() => {
+              if (key !== status) onChange(key);
+            }}
+          >
+            <Icon name={playAppearance[key].icon} size={14} />
+            {playLabels[key]}
+            {key === status && <Icon name="check" size={13} />}
+          </button>
+        ))
+      }
+    </QuickMenu>
+  );
 }
 export interface GameFilters {
   statuses: PlayStatus[];
@@ -314,6 +349,7 @@ export function LibraryFilters({
       <button
         type="button"
         className={`library-filter-button library-filter-trigger ${count ? 'active' : ''}`}
+        title="筛选游戏"
         aria-label={count ? `筛选 (${count})` : '筛选'}
         aria-pressed={count > 0}
         aria-haspopup="dialog"
@@ -323,7 +359,7 @@ export function LibraryFilters({
         }}
       >
         <Icon name="filter" size={16} />
-        筛选
+        <span className="toolbar-label">筛选</span>
         {count > 0 && (
           <span className="library-filter-count" aria-hidden="true">
             {count}

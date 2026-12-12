@@ -18,6 +18,8 @@ import { api } from './api';
 import { activeJob, useJob } from './useJob';
 import { BrowseButton, Modal, Icon, PageHeader, SearchField } from './ui';
 import {
+  launchFileKind,
+  updateHint,
   bytesText,
   displayVersion,
   foldCase,
@@ -28,7 +30,7 @@ import {
 import { QspConfiguration } from './QspConfiguration';
 import { EngineSelect } from './EngineSelect';
 import { ProgressBar } from './ProgressBar';
-import { ImportDuplicateDialog, sameImportVersion } from './ImportDuplicateDialog';
+import { ImportDuplicateDialog } from './ImportDuplicateDialog';
 import { ImportHistory, isImportRecord } from './ImportHistory';
 import { ImportPlanReview } from './ImportPlanReview';
 import { isQspFile, localQsp, qspConfig, suggestedPlayer } from './qsp';
@@ -45,6 +47,25 @@ import type {
 } from './types';
 
 const leaf = (path: string) => path.replaceAll('\\', '/').split('/').filter(Boolean).at(-1) || '';
+function initialSelection(c: ScanCandidate): ImportSelection {
+  return {
+    source: c.install_path,
+    title: c.suggested_title,
+    target_name: leaf(c.install_path),
+    version: c.suggested_version,
+    engine: c.engine,
+    mtool_strategy: suggestedMtoolStrategy(c),
+    executable: suggestedPlayer(c) || '',
+    external_player: qspConfig(c),
+    mtool:
+      !c.qsp && (!!c.bundled_mtool?.length || !!c.mtool_detected || !!c.external_mtool_translation),
+    ...(c.bundled_mtool?.length ? { cleanup_mtool: true } : {}),
+    existing_id: null,
+    new_override: false,
+    preserve_saves: true,
+    saves_confirmed: false,
+  };
+}
 const capsuleTitle = (title: string) => {
   const characters = Array.from(title);
   return characters.length > 32 ? characters.slice(0, 32).join('') + '…' : title;
@@ -369,26 +390,10 @@ export function ImportPage({
         const next = { ...current };
         for (const c of changes) {
           if (!next[c.install_path] || replaced.has(c.install_path))
-            next[c.install_path] = {
-              source: c.install_path,
-              title: c.suggested_title,
-              target_name: leaf(c.install_path),
-              version: c.suggested_version,
-              engine: c.engine,
-              mtool_strategy: suggestedMtoolStrategy(c),
-              executable: suggestedPlayer(c) || '',
-              external_player: qspConfig(c),
-              mtool:
-                !c.qsp &&
-                (!!c.bundled_mtool?.length || !!c.mtool_detected || !!c.external_mtool_translation),
-              ...(c.bundled_mtool?.length ? { cleanup_mtool: true } : {}),
-              existing_id: null,
-              new_override: false,
-              preserve_saves: true,
-              saves_confirmed: false,
-            };
+            next[c.install_path] = initialSelection(c);
           else if (
             !next[c.install_path].engine_override &&
+            next[c.install_path].executable === suggestedPlayer(c) &&
             next[c.install_path].engine === 'Unknown' &&
             c.engine !== 'Unknown'
           )
@@ -579,7 +584,12 @@ export function ImportPage({
       }
     });
   }
+  const candidatesByPath = useMemo(
+    () => new Map(candidates.map((candidate) => [candidate.install_path, candidate])),
+    [candidates],
+  );
   function update(source: string, change: Partial<ImportSelection>) {
+    const candidate = candidatesByPath.get(source);
     if (change.existing_id || change.new_override) sourcesToConfirm.current.delete(source);
     setChoices((current) => ({
       ...current,
@@ -588,13 +598,11 @@ export function ImportPage({
         ...(Object.hasOwn(change, 'existing_id') &&
         change.existing_id !== current[source].existing_id
           ? {
-              mtool_strategy: change.existing_id
-                ? undefined
-                : suggestedMtoolStrategy(candidates.find((c) => c.install_path === source)),
+              mtool_strategy: change.existing_id ? undefined : suggestedMtoolStrategy(candidate),
               engine:
                 !current[source].engine_override &&
-                candidates.find((candidate) => candidate.install_path === source)?.engine ===
-                  'Unknown'
+                candidate?.engine === 'Unknown' &&
+                current[source].executable === suggestedPlayer(candidate)
                   ? (gamesById.get(change.existing_id ?? '')?.engine ?? 'Unknown')
                   : current[source].engine,
               working_directory: undefined,
@@ -647,9 +655,14 @@ export function ImportPage({
   const indices = virtual
     ? virtualizer.getVirtualItems().map((v) => ({ index: v.index, start: v.start, size: v.size }))
     : Array.from({ length: count }, (_, index) => ({ index, start: 0, size: 0 }));
-  const recordCount = plans.reduce(
-    (count, plan) => count + plan.items.filter(isImportRecord).length,
-    0,
+  const recordCount = useMemo(
+    () =>
+      plans.reduce(
+        (count, plan) =>
+          plan.items.reduce((sum, item) => sum + Number(isImportRecord(item)), count),
+        0,
+      ),
+    [plans],
   );
   function switchView(next: typeof view) {
     setView(next);
@@ -679,7 +692,7 @@ export function ImportPage({
         sourceIdentities.current.set(source, id);
         return [source];
       }
-      return candidates.some((candidate) => candidate.install_path === source) ? [] : [source];
+      return candidatesByPath.has(source) ? [] : [source];
     });
     if (toAnalyze.length) {
       try {
@@ -694,27 +707,32 @@ export function ImportPage({
     setReviewingPlan(false);
     setJobId(job);
   }
-  const validSelections = newCandidates.flatMap(({ install_path: source }) =>
-    selected.has(source) && choices[source] ? [choices[source]] : [],
-  );
-  const unresolvedMatches = validSelections.filter(
-    (selection) =>
-      !selection.existing_id &&
-      !selection.new_override &&
-      (sourcesToConfirm.current.has(selection.source) || !!matches[selection.source]?.length),
-  ).length;
-  const missingLaunchFiles = validSelections.filter((selection) =>
-    selection.external_player ? !selection.external_player.game_file : !selection.executable,
-  ).length;
-  const invalidArguments = validSelections
-    .map((selection) =>
-      launchArgumentsError(
-        selection.launch_arguments ??
-          gamesById.get(selection.existing_id ?? '')?.launch_arguments ??
-          '',
-      ),
-    )
-    .find(Boolean);
+  const { validSelections, unresolvedMatches, missingLaunchFiles, invalidArguments } =
+    useMemo(() => {
+      const validSelections: ImportSelection[] = [];
+      let unresolvedMatches = 0,
+        missingLaunchFiles = 0,
+        invalidArguments = '';
+      for (const { install_path: source } of newCandidates) {
+        const choice = choices[source];
+        if (!selected.has(source) || !choice) continue;
+        validSelections.push(choice);
+        if (
+          !choice.existing_id &&
+          !choice.new_override &&
+          (sourcesToConfirm.current.has(source) || matches[source]?.length)
+        )
+          unresolvedMatches++;
+        if (choice.external_player ? !choice.external_player.game_file : !choice.executable)
+          missingLaunchFiles++;
+        invalidArguments ||= launchArgumentsError(
+          choice.launch_arguments ??
+            gamesById.get(choice.existing_id ?? '')?.launch_arguments ??
+            '',
+        );
+      }
+      return { validSelections, unresolvedMatches, missingLaunchFiles, invalidArguments };
+    }, [newCandidates, choices, selected, matches, gamesById]);
   const planBlockReason = unresolvedMatches
     ? `还有 ${unresolvedMatches} 项需要确认关联，请选择已有游戏或“改为新游戏”。`
     : missingLaunchFiles
@@ -935,8 +953,8 @@ export function ImportPage({
                 (sourceReplaced || !!recommendations.length) &&
                 !choice.existing_id &&
                 !choice.new_override;
-              const sameVersion =
-                existing && sameImportVersion(choice.version, existing.current_version);
+              const hint = existing ? updateHint(choice.version, existing.current_version) : '';
+              const sameVersion = hint === '同版本';
               const importStatus = associationIssue
                 ? 'pending'
                 : !choice.existing_id
@@ -952,10 +970,10 @@ export function ImportPage({
               const hasLaunchArguments =
                 !toolLaunch &&
                 !choice.external_player &&
-                /\.exe$/i.test(choice.executable) &&
+                launchFileKind(choice.executable) === 'exe' &&
                 !!launchArguments.trim();
               const mtoolIssue =
-                toolLaunch && (!settings.mtool_root || !/\.exe$/i.test(choice.executable));
+                toolLaunch && (!settings.mtool_root || launchFileKind(choice.executable) !== 'exe');
               const issues = [
                 ...(associationIssue ? ['发现可能已有的游戏，请选择关联或明确按新游戏导入。'] : []),
                 ...(saveIssue
@@ -964,7 +982,7 @@ export function ImportPage({
                 ...(toolLaunch && !settings.mtool_root
                   ? ['请先配置公共 MTool，或取消公共 MTool 启动。']
                   : []),
-                ...(toolLaunch && !/\.exe$/i.test(choice.executable)
+                ...(toolLaunch && launchFileKind(choice.executable) !== 'exe'
                   ? ['MTool 需要有效的游戏 EXE，请调整启动文件。']
                   : []),
                 ...(choice.external_player
@@ -980,7 +998,9 @@ export function ImportPage({
               const summary = (
                 <div className="import-compact-facts">
                   <span>
-                    <span className="muted">版本</span> {displayVersion(choice.version)}
+                    <span className="muted">版本</span>{' '}
+                    {existing && !sameVersion && displayVersion(existing.current_version) + ' → '}
+                    {displayVersion(choice.version)}
                   </span>
                   <span>
                     <span className="muted">引擎</span>{' '}
@@ -1071,6 +1091,9 @@ export function ImportPage({
                             : '使用新包存档'
                           : '使用随包存档'}
                       </span>
+                      {hint && !sameVersion && (
+                        <span className="mode association-pending">{hint}</span>
+                      )}
                       {choice.remember_association && choice.existing_id && (
                         <span className="mode">记住关联</span>
                       )}
@@ -1216,20 +1239,34 @@ export function ImportPage({
                               onClick={() =>
                                 void action(async () => {
                                   const file = await api.chooseLaunchFile(source);
-                                  if (file)
-                                    update(
-                                      source,
-                                      isQspFile(file)
-                                        ? {
-                                            engine: 'QSP',
-                                            executable: candidate?.qsp?.recommended_player || '',
-                                            external_player: localQsp(file),
-                                            mtool: false,
-                                          }
-                                        : /\.bat$/i.test(file)
-                                          ? { executable: file, mtool: false }
-                                          : { executable: file },
-                                    );
+                                  if (!file) return;
+                                  if (isQspFile(file)) {
+                                    update(source, {
+                                      engine: 'QSP',
+                                      executable: candidate?.qsp?.recommended_player || '',
+                                      external_player: localQsp(file),
+                                      mtool: false,
+                                    });
+                                    return;
+                                  }
+                                  const exe = launchFileKind(file) === 'exe';
+                                  const engine =
+                                    choice.engine_override || !exe
+                                      ? choice.engine
+                                      : file === suggestedPlayer(candidate)
+                                        ? candidate.engine
+                                        : await api.selectedLaunchEngine(source, file);
+                                  update(source, {
+                                    executable: file,
+                                    engine,
+                                    ...(!exe ? { mtool: false } : {}),
+                                    ...(!choice.engine_override && engine !== choice.engine
+                                      ? {
+                                          mtool_strategy:
+                                            engine === 'RPG Developer Bakin' ? 'BAKIN' : 'INJECT',
+                                        }
+                                      : {}),
+                                  });
                                 })
                               }
                             >
@@ -1262,7 +1299,7 @@ export function ImportPage({
                         )}
                         {!choice.mtool &&
                           !choice.external_player &&
-                          /\.exe$/i.test(choice.executable) && (
+                          launchFileKind(choice.executable) === 'exe' && (
                             <div className="form-grid">
                               <LaunchArgumentsField
                                 value={choice.launch_arguments ?? existing?.launch_arguments ?? ''}

@@ -4,7 +4,7 @@ use crate::maintenance::tests::fixture_game;
 fn fixture() -> (tempfile::TempDir, Game, Settings, PathBuf) {
     let temp = tempfile::tempdir().unwrap();
     let library = temp.path().join("library");
-    let root = library.join("彼女の冒険 中文");
+    let root = library.join("彼女の冒険 100% 中文");
     let data = temp.path().join("manager-data");
     fs::create_dir_all(root.join("save/slot")).unwrap();
     fs::create_dir_all(&data).unwrap();
@@ -74,7 +74,16 @@ fn renpy_delete_includes_the_unassociated_appdata_copy_once_and_checks_ownership
     .unwrap();
     let mut shared = fixture_game(&other);
     shared.id = "other".into();
-    assert!(!preview(&game, &[shared]).blockers.is_empty());
+    for engine in ["Ren'Py", "Unknown", "Unity"] {
+        game.engine = engine.into();
+        assert!(!preview(&game, std::slice::from_ref(&shared))
+            .blockers
+            .is_empty());
+    }
+    let tokens = appdata.join("RenPy/tokens");
+    fs::create_dir_all(&tokens).unwrap();
+    game.save_paths = vec![text(&tokens).unwrap()];
+    assert!(!preview(&game, &[]).blockers.is_empty());
     assert!(apply_files(&plan, fake_recycle(&temp.path().join("trash")))
         .error
         .is_none());

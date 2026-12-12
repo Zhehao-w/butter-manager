@@ -359,14 +359,7 @@ impl Fixture {
     }
 }
 
-fn write_pe_fixture(path: &Path, machine: u16) {
-    let mut bytes = vec![0u8; 70];
-    bytes[..2].copy_from_slice(b"MZ");
-    bytes[60..64].copy_from_slice(&64u32.to_le_bytes());
-    bytes[64..68].copy_from_slice(b"PE\0\0");
-    bytes[68..70].copy_from_slice(&machine.to_le_bytes());
-    fs::write(path, bytes).unwrap();
-}
+use crate::scanner::write_pe as write_pe_fixture;
 
 fn manual_launch_fixture(mtool: bool) -> Fixture {
     let f = Fixture::new();

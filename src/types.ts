@@ -203,6 +203,7 @@ export interface SaveWatchReport {
 export interface ScanCandidate {
   import_source_id?: string;
   save_hints?: SaveHint[];
+  review_launch?: boolean;
   recommended_launch?: LaunchConfiguration | null;
   bundled_mtool?: MtoolBundle[];
   save_paths?: string[];

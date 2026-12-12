@@ -3,6 +3,7 @@ import { resetApiMock } from './testing/apiMock';
 import { makeSettings, makeCandidate, makeJob, makeGame } from './testing/fixtures';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { updateHint } from './library';
 import { ImportPage } from './ImportPage';
 import { api } from './api';
 import type { Game, ImportPlan, JobPage, ScanCandidate, Settings } from './types';
@@ -749,10 +750,12 @@ describe('batch import flow', () => {
     await expandSettings('游戏关联');
     fireEvent.click(screen.getByRole('button', { name: '关联：Game' }));
     expect(issues.style.minHeight).toBe('21px');
+    vi.mocked(api.selectedLaunchEngine).mockResolvedValue('Unity');
     vi.mocked(api.chooseLaunchFile).mockResolvedValue('replacement.exe');
     await expandSettings('启动配置');
     fireEvent.click(screen.getByRole('button', { name: '更改启动文件' }));
     await waitFor(() => expect(screen.queryByText('请手工选择启动文件。')).toBeNull());
+    expect(api.selectedLaunchEngine).toHaveBeenCalledWith(expect.any(String), 'replacement.exe');
     expect(issues.style.minHeight).toBe('21px');
     expect(screen.getByRole('button', { name: '收起设置' }).getAttribute('aria-expanded')).toBe(
       'true',
@@ -1011,6 +1014,9 @@ describe('batch import flow', () => {
   });
 
   it('offers disposal only for associated equal versions and requires explicit confirmation', async () => {
+    expect(updateHint('V1.9', '1.10')).toBe('版本降低');
+    expect(updateHint('Unknown', '1.10')).toBe('版本未知');
+    expect(updateHint('Ch.4', 'Ch.5')).toBe('');
     const installed = { ...oldGame, current_version: '1.2' };
     vi.mocked(api.importMatches).mockResolvedValue({
       [candidate.install_path]: [

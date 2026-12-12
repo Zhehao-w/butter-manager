@@ -132,6 +132,31 @@ pub fn relative_working_directory(root: &Path, selected: &Path) -> Result<String
     Ok(value)
 }
 
+pub(crate) fn remap_prefix(path_ref: &Path, old: &Path, new: &Path) -> Option<PathBuf> {
+    let old_components: Vec<_> = old.components().collect();
+    let components: Vec<_> = path_ref.components().collect();
+    if components.len() < old_components.len() {
+        return None;
+    }
+    let matches = components.iter().zip(&old_components).all(|(a, b)| {
+        if cfg!(windows) {
+            a.as_os_str().to_string_lossy().to_lowercase()
+                == b.as_os_str().to_string_lossy().to_lowercase()
+        } else {
+            a == b
+        }
+    });
+    if !matches {
+        return None;
+    }
+    let suffix: std::path::PathBuf = components
+        .iter()
+        .skip(old_components.len())
+        .map(|c| c.as_os_str())
+        .collect();
+    Some(new.join(suffix))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

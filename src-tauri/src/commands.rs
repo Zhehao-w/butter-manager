@@ -171,6 +171,7 @@ async fn preview_renpy_appdata(
         let game = database.game(&id).map_err(|e| e.to_string())?;
         let games = database.games().map_err(|e| e.to_string())?;
         let settings = database.settings().map_err(|e| e.to_string())?;
+        drop(database);
         let result = std::env::var_os("APPDATA")
             .ok_or_else(|| Error::Validation("无法定位 APPDATA 目录".into()))
             .and_then(|appdata| {
@@ -1289,7 +1290,7 @@ fn save_game(state: State<'_, AppState>, edit: GameEdit) -> CommandResult<Game> 
 #[tauri::command]
 fn start_game_analysis(state: State<'_, AppState>, id: String) -> CommandResult<String> {
     let _gate = state.activity.lock().map_err(|_| "操作锁不可用")?;
-    let game = with_db(&state, |db| db.game(&id))?;
+    let (game, manual) = with_db(&state, |db| Ok((db.game(&id)?, db.manual_launch(&id)?)))?;
     let job = state
         .tasks
         .begin("analysis", game.install_path.clone())
@@ -1304,6 +1305,10 @@ fn start_game_analysis(state: State<'_, AppState>, id: String) -> CommandResult<
         }));
         job.finish(match result {
             Ok(Ok(mut candidate)) if !job.stop() => {
+                candidate.review_launch = manual
+                    && game.game_executable().is_some_and(|file| {
+                        paths::launch_file(Path::new(&game.install_path), file).is_ok()
+                    });
                 candidate.registered_id = Some(game.id);
                 job.publish(candidate);
                 job.completed_one(&game.install_path);
@@ -1779,6 +1784,14 @@ async fn choose_directory(app: tauri::AppHandle) -> CommandResult<Option<String>
     .map_err(|e| e.to_string())?
 }
 #[tauri::command]
+async fn selected_launch_engine(root: String, file: String) -> CommandResult<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        scanner::selected_engine(Path::new(&root), &file).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[tauri::command]
 async fn choose_launch_file(
     app: tauri::AppHandle,
     root: String,
@@ -2004,6 +2017,7 @@ pub fn run() {
             preview_mtool_bat,
             choose_directory,
             choose_launch_file,
+            selected_launch_engine,
             choose_working_directory,
             suggest_version
         ])

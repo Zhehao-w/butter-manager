@@ -195,6 +195,9 @@ describe('Save Editor Lite', () => {
       });
       expect(screen.getByText('target')).toBeTruthy();
       expect(screen.queryByText('other')).toBeNull();
+      expect(document.querySelector('.save-value-preview mark')?.textContent?.toLowerCase()).toBe(
+        needle,
+      );
       expect(api.applySaveEdits).not.toHaveBeenCalled();
     },
   );
@@ -509,6 +512,8 @@ describe('Save Editor Lite', () => {
     fireEvent.change(await screen.findByLabelText('金钱'), { target: { value: '25' } });
     fireEvent.change(screen.getByLabelText('姓名'), { target: { value: 'new' } });
     expect(screen.getAllByText('已修改')).toHaveLength(2);
+    expect(screen.getByText('5 → 25')).toBeTruthy();
+    expect(screen.getByText('勇者 → new')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '保存修改 (2)' }));
     await waitFor(() =>
       expect(api.applySaveEdits).toHaveBeenCalledWith('game', 'one', 'revision-1', [

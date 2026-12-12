@@ -6017,6 +6017,15 @@ button.save-editor-entry:active:not(:disabled) {
 .save-editor-field-info > span {
   font-size: 11px;
 }
+.save-value-preview {
+  color: #385e91;
+  font-variant-numeric: tabular-nums;
+}
+.save-editor-field-info mark {
+  background: #ffe7ab;
+  color: #543d0b;
+  border-radius: 3px;
+}
 .save-editor-field-info strong {
   font-weight: 500;
 }

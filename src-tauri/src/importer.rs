@@ -609,7 +609,10 @@ impl ImportStore {
         views
     }
 
-    pub(crate) fn history_views(&self, latest_updates: &HashMap<String, String>) -> Vec<PlanView> {
+    pub(crate) fn history_views(
+        &self,
+        latest_updates: &HashMap<String, crate::db::LatestUpdate>,
+    ) -> Vec<PlanView> {
         let mut views = self.views();
         let recycled = views
             .iter()
@@ -633,15 +636,24 @@ impl ImportStore {
                         .as_ref()
                         .and_then(|id| latest_updates.get(id));
                     let operation = format!("{}:{index}", view.id);
-                    item.rollback_blocker = if latest != Some(&operation) {
-                        Some("只能回退最近一次尚未回退的更新。")
-                    } else {
-                        match &recycled {
-                            Some(entries) if entries.contains_key(&update.old_id) => None,
-                            Some(_) => Some("旧版本不在回收站，无法回退。"),
-                            None => Some("无法确认回收站中的旧版本。"),
-                        }
-                    };
+                    item.rollback_blocker =
+                        match latest.filter(|entry| entry.operation == operation) {
+                            None => Some("只能回退最近一次尚未回退的更新。"),
+                            Some(entry) if entry.path != item.target => {
+                                Some("游戏目录已变更，无法按原路径回退。")
+                            }
+                            Some(entry) => match &recycled {
+                                Some(entries) => match entries.get(&update.old_id) {
+                                    Some(previous) => update.rollback_blocker(
+                                        &item.selection,
+                                        &entry.config,
+                                        previous,
+                                    ),
+                                    None => Some("旧版本不在回收站，无法回退。"),
+                                },
+                                None => Some("无法确认回收站中的旧版本。"),
+                            },
+                        };
                     update.rollback_available = item.rollback_blocker.is_none();
                 }
             }

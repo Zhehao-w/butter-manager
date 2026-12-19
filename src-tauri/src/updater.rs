@@ -41,6 +41,30 @@ pub struct VersionConfig {
     pub mtool_target: Option<String>,
     pub mtool_loader: Option<String>,
 }
+impl VersionConfig {
+    // Only replay transitions made by sync_mtool_defaults. Manual edits, including
+    // a manual strategy change with the same engine, must still block rollback.
+    pub(crate) fn allows_rollback_from(&self, current: &Self) -> bool {
+        let mut expected = self.clone();
+        if expected.engine == "Unknown"
+            && current.engine_source == "detected"
+            && current.engine != "Unknown"
+        {
+            expected.engine.clone_from(&current.engine);
+            expected.engine_source.clone_from(&current.engine_source);
+        }
+        if expected.engine == "RPG Developer Bakin"
+            && expected.launch_type == "MTOOL"
+            && expected.mtool_strategy == crate::domain::MToolStrategy::Inject
+            && current.launch_source == "detected"
+        {
+            expected.mtool_strategy = crate::domain::MToolStrategy::Bakin;
+            expected.working_directory = ".".into();
+            expected.launch_source = "detected".into();
+        }
+        expected == *current
+    }
+}
 #[derive(Clone, Debug, Serialize)]
 pub struct VersionHistory {
     pub operation: String,
@@ -808,25 +832,29 @@ fn selection_configuration(
     })
 }
 pub(super) fn configuration(item: &Item) -> Result<VersionConfig> {
-    let previous = item
-        .update
-        .as_ref()
-        .filter(|update| update.inherit_launch_config);
-    let mut config = selection_configuration(&item.selection, previous.map(|update| &update.old))?;
-    if item.selection.mtool_strategy.is_none() {
-        if let Some(update) = &item.update {
+    journal_configuration(&item.selection, item.update.as_ref())
+}
+
+fn journal_configuration(
+    selection: &Selection,
+    update: Option<&UpdateData>,
+) -> Result<VersionConfig> {
+    let previous = update.filter(|u| u.inherit_launch_config);
+    let mut config = selection_configuration(selection, previous.map(|update| &update.old))?;
+    if selection.mtool_strategy.is_none() {
+        if let Some(update) = update {
             config.mtool_strategy = update.old.mtool_strategy;
         }
     }
     // Parameter inheritance is independent of legacy working-directory/loader semantics.
-    if item.selection.launch_arguments.is_none() {
-        if let Some(update) = &item.update {
+    if selection.launch_arguments.is_none() {
+        if let Some(update) = update {
             config.launch_arguments = update.old.launch_arguments.clone();
         }
     }
     if let Some(update) = previous.filter(|update| !update.mtool_loader_launch_scoped) {
         // Preserve the configuration already published (or staged) by an older journal.
-        config.mtool_loader = match &item.selection.mtool_loader {
+        config.mtool_loader = match &selection.mtool_loader {
             Some(value) => (!value.is_empty()).then(|| value.clone()),
             None => update.old.mtool_loader.clone(),
         };
@@ -836,6 +864,25 @@ pub(super) fn configuration(item: &Item) -> Result<VersionConfig> {
         config.working_directory = ".".into();
     }
     Ok(config)
+}
+
+impl UpdateData {
+    pub(super) fn rollback_blocker(
+        &self,
+        selection: &Selection,
+        current: &VersionConfig,
+        previous: &Path,
+    ) -> Option<&'static str> {
+        if !journal_configuration(selection, Some(self))
+            .is_ok_and(|expected| expected.allows_rollback_from(current))
+        {
+            return Some("当前启动配置变化，请先恢复更新后的配置再回退");
+        }
+        if validate_launch(previous, &self.old).is_err() {
+            return Some("旧版启动文件或工作目录缺失或不可用，无法回退。");
+        }
+        None
+    }
 }
 
 fn validate_update_launch(
@@ -2201,9 +2248,6 @@ impl ImportStore {
             .ensure_latest_version(&item.game_id, &format!("{}:{index}", plan.id))?;
         Self::read_manifest(&self.directory, id, index)
             .map_err(|error| invalid(format!("回退所需的导入文件清单无法读取：{error}")))?;
-        if database.lock().unwrap().version_config(&item.game_id)? != configuration(item)? {
-            return Err(invalid("当前启动配置变化，请先恢复更新后的配置再回退"));
-        }
         if paths::path_key(Path::new(&game.install_path))?
             != paths::path_key(Path::new(&item.target))?
         {
@@ -2216,6 +2260,10 @@ impl ImportStore {
             .recycled_version(&update.old_id)?
             .ok_or_else(|| invalid("旧版本已不在回收站，无法回退（可能已清空或手动恢复）"))?;
         check_old_version(&previous, update, job)?;
+        let current = database.lock().unwrap().version_config(&item.game_id)?;
+        if let Some(reason) = update.rollback_blocker(&item.selection, &current, &previous) {
+            return Err(invalid(reason));
+        }
         let saves = save_snapshots(&game, job)?;
         let previous_bytes: u64 = if update.lightweight {
             0

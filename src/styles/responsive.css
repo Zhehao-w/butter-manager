@@ -8,8 +8,18 @@
     background-position: center top;
   }
   .library-table {
-    --library-columns: minmax(280px, 1fr) 72px 104px 145px 156px;
-    --library-min-width: 757px;
+    --library-columns: minmax(280px, 1fr) 72px 104px 126px 156px;
+    --library-min-width: 738px;
+  }
+  .library-table tbody td {
+    padding-block: 3px;
+  }
+  .library-table .library-game-cell {
+    gap: 8px;
+    padding-right: 10px;
+  }
+  .library-game-cell .game-identity-text {
+    gap: 2px;
   }
   .workspace {
     padding: 24px 20px 6px;
@@ -35,8 +45,8 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .library-table {
-    --library-columns: minmax(280px, 1fr) 72px 100px 135px;
-    --library-min-width: 587px;
+    --library-columns: minmax(280px, 1fr) 72px 100px 115px;
+    --library-min-width: 567px;
   }
   .brand {
     padding-left: 6px;
@@ -106,6 +116,17 @@
   }
 }
 @media (max-height: 799px) {
+  .library > .page-heading {
+    margin-bottom: 14px;
+  }
+  .library > .page-heading .page-heading-text p {
+    margin-top: 2px;
+  }
+  .library > .library-toolbar,
+  .library > .library-quick-filters {
+    margin-bottom: 9px;
+  }
+
   .detail-hero {
     min-height: 0;
     padding-block: 14px;

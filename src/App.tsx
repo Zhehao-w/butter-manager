@@ -1,3 +1,4 @@
+import { engineLabel } from './engines';
 import { GameDetail } from './GameDetail';
 import { LaunchButton, launchBlockReason } from './LaunchButton';
 import { DiscardConfirmation } from './DiscardConfirmation';
@@ -9,7 +10,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { version as appVersion } from '../package.json';
 import { useStableVirtualizer } from './useStableVirtualizer';
 import { api } from './api';
-import { mergeScanGame } from './gameSync';
+import { mergeScanGame, mergeLibrary, sameLaunch } from './gameSync';
 import { useLibraryReorder } from './useLibraryReorder';
 import { useNotifications, NotificationToast } from './notifications';
 import { appIcon, sidebarCharacter } from './appearance';
@@ -96,7 +97,6 @@ const statusText: Record<string, string> = {
 };
 type SettingsSection = 'library' | 'mtool';
 type Choice = ScanChoice;
-const LIBRARY_ROW_HEIGHT = 72;
 const LIBRARY_CARD_HEIGHT = 288;
 const PLAYING_SORTS = ['follow', ...librarySorts] as const;
 
@@ -173,8 +173,7 @@ export default function App() {
     }
   }
   async function refreshOrganization() {
-    const [library, tags] = await Promise.all([api.games(), api.libraryTags()]);
-    setGames(library);
+    const [, tags] = await Promise.all([refreshLibrary(), api.libraryTags()]);
     setLibraryTags(tags);
     setFilters((current) => ({
       ...current,
@@ -540,12 +539,12 @@ export default function App() {
       setError(String(reason));
     }
   }
-  async function startLibraryCheck(quiet = false) {
+  async function startLibraryCheck(quiet = false, ids?: string[]) {
     checkQuiet.current = quiet;
     setShowCheckBanner(!quiet);
     setStarting(true);
     await action(async () => {
-      const id = await api.startLibraryCheck();
+      const id = await api.startLibraryCheck(ids);
       if (id) setTaskId(id);
     });
     setStarting(false);
@@ -555,21 +554,7 @@ export default function App() {
     if (old) autoSelected.current.add(old.install_path);
     refreshLibraryAfterMaintenance();
     setGames((current) => current.map((game) => (game.id === saved.id ? saved : game)));
-    setPathChecks((current) => {
-      const next = { ...current };
-      delete next[saved.id];
-      return next;
-    });
-    setAnalyses((current) => {
-      const next = { ...current };
-      delete next[saved.id];
-      return next;
-    });
-    setAnalysisNotices((current) => {
-      const next = { ...current };
-      delete next[saved.id];
-      return next;
-    });
+    invalidateGames([saved.id]);
     setCandidates((current) =>
       Object.fromEntries(
         Object.entries(current).map(([path, candidate]) => [
@@ -589,7 +574,7 @@ export default function App() {
         ),
     );
     void scanJob.refresh().catch((reason) => setError(String(reason)));
-    void startLibraryCheck(true);
+    void startLibraryCheck(true, [saved.id]);
   }
   async function removeRecord(id: string) {
     const removed = gamesById.get(id);
@@ -608,11 +593,7 @@ export default function App() {
     setGames((current) => current.filter((game) => game.id !== id));
     setSelectedId(null);
     setHighlightedGameId((current) => (current === id ? null : current));
-    setPathChecks((current) => {
-      const next = { ...current };
-      delete next[id];
-      return next;
-    });
+    invalidateGames([id]);
     setCandidates((current) =>
       Object.fromEntries(
         Object.entries(current).map(([path, candidate]) => [
@@ -623,16 +604,45 @@ export default function App() {
     );
     void scanJob.refresh().catch((reason) => setError(String(reason)));
   }
-  function refreshLibraryAfterMaintenance() {
+  function invalidateGames(ids: string[]) {
+    function withoutIds<T>(current: Record<string, T>) {
+      const next = { ...current };
+      for (const id of ids) delete next[id];
+      return next;
+    }
+    setPathChecks(withoutIds);
+    setAnalyses(withoutIds);
+    setAnalysisNotices(withoutIds);
+  }
+  async function refreshLibrary(imported?: string[]) {
     const epoch = ++libraryEpoch.current;
-    void api
-      .games()
-      .then((library) => {
-        if (epoch === libraryEpoch.current) setGames(library);
-      })
-      .catch((reason) =>
-        setError(`记录已保存，列表刷新失败：${String(reason)}。可重新打开应用查看。`),
-      );
+    const library = await api.games();
+    if (epoch !== libraryEpoch.current) return;
+    setGames((current) => mergeLibrary(current, gamesById, library));
+    if (imported) {
+      const affected = new Set(imported);
+      for (const game of library) {
+        const before = gamesById.get(game.id);
+        if (
+          !before ||
+          before.updated_at !== game.updated_at ||
+          before.install_path !== game.install_path ||
+          before.current_version !== game.current_version ||
+          !sameLaunch(before, game)
+        )
+          affected.add(game.id);
+      }
+      if (affected.size) {
+        const ids = [...affected];
+        invalidateGames(ids);
+        await startLibraryCheck(true, ids);
+      }
+    }
+  }
+  function refreshLibraryAfterMaintenance(imported?: string[]) {
+    return refreshLibrary(imported).catch((reason) =>
+      setError(`记录已保存，列表刷新失败：${String(reason)}。可重新打开应用查看。`),
+    );
   }
   async function startScan() {
     setOrganizerTab('scan');
@@ -866,6 +876,7 @@ export default function App() {
       window.removeEventListener('resize', resize);
     };
   }, [layout, previewOpen, importOpen, settingsOpen]);
+  const rowHeight = compactTools ? 66 : 72;
   const virtualized = filtered.length > 50;
   const virtualItemKey = useMemo(
     () => (index: number) =>
@@ -881,7 +892,7 @@ export default function App() {
     count: layout === 'list' ? filtered.length : Math.ceil(filtered.length / cardColumns),
     getScrollElement: () => libraryScroll.current,
     getItemKey: virtualItemKey,
-    estimateSize: () => (layout === 'list' ? LIBRARY_ROW_HEIGHT : LIBRARY_CARD_HEIGHT),
+    estimateSize: () => (layout === 'list' ? rowHeight : LIBRARY_CARD_HEIGHT),
     gap: layout === 'list' ? 3 : 16,
     paddingStart: 3,
     paddingEnd: 3,
@@ -889,6 +900,9 @@ export default function App() {
     initialOffset: () => viewScroll.current.library,
     enabled: virtualized && !previewOpen && !importOpen && !settingsOpen,
   });
+  useLayoutEffect(() => {
+    virtualizer.measure();
+  }, [rowHeight, layout, virtualizer]);
   const libraryRows = virtualized
     ? virtualizer.getVirtualItems().map((row) => ({ game: filtered[row.index], row }))
     : filtered.map((game) => ({ game, row: null }));
@@ -1310,7 +1324,7 @@ export default function App() {
                 className="library-content"
                 style={
                   {
-                    '--library-row-height': `${LIBRARY_ROW_HEIGHT}px`,
+                    '--library-row-height': `${rowHeight}px`,
                     '--library-card-height': `${LIBRARY_CARD_HEIGHT}px`,
                   } as CSSProperties
                 }
@@ -1412,8 +1426,8 @@ export default function App() {
                           <td>
                             <LaunchBadge game={g} />
                           </td>
-                          <td title={g.engine === 'Unknown' ? '引擎未识别' : undefined}>
-                            {g.engine === 'Unknown' ? '-' : g.engine}
+                          <td title={g.engine === 'Unknown' ? '引擎未识别' : g.engine}>
+                            {g.engine === 'Unknown' ? '-' : engineLabel(g.engine)}
                           </td>
                           <td className="library-activity-cell">
                             <span title={`上次运行：${formatTime(g.last_launched_at)}`}>
@@ -1519,7 +1533,9 @@ export default function App() {
                                 className="card-engine"
                                 title={g.engine === 'Unknown' ? '引擎未识别' : g.engine}
                               >
-                                <span>{g.engine === 'Unknown' ? '引擎未识别' : g.engine}</span>
+                                <span>
+                                  {g.engine === 'Unknown' ? '引擎未识别' : engineLabel(g.engine)}
+                                </span>
                                 <GameTags tags={g.tags} />
                               </span>
                               <span className="card-last-played">
@@ -1816,12 +1832,7 @@ export default function App() {
               visible={!settingsOpen && importOpen}
               locked={starting || scanning || processing || duplicateBusy || launchingIds.size > 0}
               onActive={setImportBusy}
-              onUpdated={() => {
-                void api
-                  .games()
-                  .then(setGames)
-                  .catch((e) => setError(String(e)));
-              }}
+              onUpdated={refreshLibraryAfterMaintenance}
               onError={setError}
               onOpenGame={openGame}
             />
@@ -2035,12 +2046,8 @@ export default function App() {
               saved.mtool_target_exe !== game.mtool_target_exe ||
               saved.mtool_strategy !== game.mtool_strategy
             ) {
-              setPathChecks((current) => {
-                const next = { ...current };
-                delete next[saved.id];
-                return next;
-              });
-              void startLibraryCheck(true);
+              invalidateGames([saved.id]);
+              void startLibraryCheck(true, [saved.id]);
             }
           }}
           onClose={() => setSelectedId(null)}

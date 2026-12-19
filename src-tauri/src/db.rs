@@ -27,6 +27,12 @@ fn rebase_save_paths(
     Ok(())
 }
 
+pub(crate) struct LatestUpdate {
+    pub operation: String,
+    pub path: String,
+    pub config: crate::importer::VersionConfig,
+}
+
 pub struct Database {
     connection: Connection,
 }
@@ -119,15 +125,38 @@ impl Database {
     }
     pub(crate) fn latest_update_operations(
         &self,
-    ) -> Result<std::collections::HashMap<String, String>> {
+    ) -> Result<std::collections::HashMap<String, LatestUpdate>> {
         let mut statement = self.connection.prepare(
-            "SELECT game_id,operation FROM version_history JOIN (
+            "SELECT game_id,operation,engine_source,launch_source FROM version_history JOIN (
                 SELECT MAX(sequence) AS sequence FROM version_history
                 WHERE status='committed' GROUP BY game_id
-            ) USING (sequence)",
+            ) USING (sequence) JOIN games ON games.id=game_id",
         )?;
-        let entries = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
-        Ok(entries.collect::<std::result::Result<_, _>>()?)
+        let mut rows = statement
+            .query_map([], |r| {
+                Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?, r.get(3)?)))
+            })?
+            .collect::<rusqlite::Result<std::collections::HashMap<_, _>>>()?;
+        let games = self.games_by_ids(&rows.keys().cloned().collect::<Vec<_>>())?;
+        Ok(games
+            .into_iter()
+            .map(|game| {
+                let (operation, engine_source, launch_source) = rows.remove(&game.id).unwrap();
+                let config = crate::importer::VersionConfig {
+                    engine_source,
+                    launch_source,
+                    ..config_from_game(&game)
+                };
+                (
+                    game.id,
+                    LatestUpdate {
+                        operation,
+                        path: game.install_path,
+                        config,
+                    },
+                )
+            })
+            .collect())
     }
     fn write_version(
         tx: &rusqlite::Transaction<'_>,
@@ -209,7 +238,7 @@ impl Database {
             return Ok(());
         }
         self.ensure_latest_version(id, operation)?;
-        if self.version_config(id)? != *new {
+        if !new.allows_rollback_from(&self.version_config(id)?) {
             return Err(Error::Validation(
                 "当前启动配置变化，不能按旧计划回退".into(),
             ));
@@ -714,7 +743,7 @@ impl Database {
                 && game.mtool_strategy == crate::domain::MToolStrategy::Inject
             {
                 tx.execute(
-                    "UPDATE games SET mtool_strategy='BAKIN',working_directory='.' WHERE id=?1",
+                    "UPDATE games SET mtool_strategy='BAKIN',working_directory='.',launch_source='detected' WHERE id=?1",
                     [id],
                 )?;
                 game.working_directory = ".".into();
@@ -2609,9 +2638,13 @@ mod tests {
             let changed = db.sync_mtool_defaults(std::slice::from_ref(&scan)).unwrap();
             assert_eq!(changed.len(), 1);
             assert_eq!(changed[0].engine, "RPG Developer Bakin");
+            assert!(changed[0].should_review_launch(db.manual_launch(&id).unwrap()));
             let mut expected = before;
             expected.engine = "RPG Developer Bakin".into();
             expected.engine_source = if known_engine { source } else { "detected" }.into();
+            if strategy == MToolStrategy::Inject {
+                expected.launch_source = "detected".into();
+            }
             expected.mtool_strategy = MToolStrategy::Bakin;
             expected.working_directory = ".".into();
             assert_eq!(db.version_config(&id).unwrap(), expected);

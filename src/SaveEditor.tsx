@@ -32,6 +32,14 @@ const categories: Record<string, string> = {
 const saveValueText = (value: SaveValue) =>
   Array.isArray(value) ? value.join('\n') : value === null ? 'null none' : String(value);
 
+// Textareas normalize line breaks to LF. Keep each existing separator, including
+// mixed Windows/Unix files, and use the first one for additional lines.
+function restoreLineBreaks(text: string, original: string) {
+  const breaks = original.match(/\r\n?|\n/g) ?? [];
+  let index = 0;
+  return text.replace(/\r\n?|\n/g, () => breaks[index++] ?? breaks[0] ?? '\n');
+}
+
 function highlight(text: string, needle: string) {
   if (!needle) return text;
   const index = text.toLocaleLowerCase().indexOf(needle);
@@ -362,6 +370,10 @@ export function SaveEditor({
   function row(field: SaveField) {
     const changed = field.id in drafts;
     const value = changed ? drafts[field.id] : field.value;
+    const longText =
+      field.kind === 'string' &&
+      typeof field.value === 'string' &&
+      (field.value.length > 80 || /[\r\n]/.test(field.value));
     const before =
       (changed || needle) && field.kind !== 'container' ? saveValueText(field.value) : '';
     const preview = changed ? before + ' → ' + saveValueText(value) : before;
@@ -407,18 +419,32 @@ export function SaveEditor({
             )
           )}
         </div>
-        {field.editable && (field.kind === 'null' || field.kind === 'string_set') ? (
+        {changed && (
+          <button
+            type="button"
+            className="save-restore"
+            disabled={busy}
+            aria-label={`恢复原值 · ${field.name}`}
+            onClick={() => edit(field, field.kind === 'number' ? String(field.value) : field.value)}
+          >
+            恢复原值
+          </button>
+        )}
+        {field.editable && (longText || field.kind === 'null' || field.kind === 'string_set') ? (
           <button
             type="button"
             className="save-editor-value-button"
+            aria-label={longText ? `编辑文本 · ${field.name}` : undefined}
             disabled={busy}
             onClick={() => setValueEditor(field)}
           >
-            {field.kind === 'string_set'
-              ? `编辑成员 (${Array.isArray(value) ? value.length : 0})`
-              : value === null
-                ? '设置值…'
-                : `修改：${String(value)}`}
+            {longText
+              ? String(value).slice(0, 80) || '编辑文本…'
+              : field.kind === 'string_set'
+                ? `编辑成员 (${Array.isArray(value) ? value.length : 0})`
+                : value === null
+                  ? '设置值…'
+                  : `修改：${String(value)}`}
           </button>
         ) : field.editable && field.kind === 'boolean' ? (
           <input
@@ -732,6 +758,7 @@ function SaveValueEditor({
   onApply: (value: SaveValue) => void;
 }) {
   const set = field.kind === 'string_set';
+  const multiline = field.kind === 'string';
   const [type, setType] = useState<string>(value === null ? 'boolean' : typeof value);
   const [text, setText] = useState(
     Array.isArray(value) ? value.join('\n') : value === null ? '' : String(value),
@@ -740,7 +767,8 @@ function SaveValueEditor({
   const [error, setError] = useState('');
   function apply() {
     let next: SaveValue;
-    if (set) {
+    if (multiline) next = restoreLineBreaks(text, String(value));
+    else if (set) {
       const members = text.split(/\r?\n/).filter((member) => member !== '');
       if (
         members.length > 2000 ||
@@ -767,7 +795,7 @@ function SaveValueEditor({
   }
   return (
     <Modal
-      title={`${set ? '编辑集合成员' : '设置空值'} · ${field.name}`}
+      title={`${multiline ? '编辑文本' : set ? '编辑集合成员' : '设置空值'} · ${field.name}`}
       variant="confirm"
       className="save-value-editor"
       onClose={onClose}
@@ -780,7 +808,18 @@ function SaveValueEditor({
         </>
       }
     >
-      {set ? (
+      {multiline ? (
+        <>
+          <details className="analysis">
+            <summary>查看原值</summary>
+            <pre>{String(field.value)}</pre>
+          </details>
+          <label>
+            文本内容
+            <textarea rows={8} value={text} onChange={(event) => setText(event.target.value)} />
+          </label>
+        </>
+      ) : set ? (
         <label>
           成员标识（每行一个）
           <textarea

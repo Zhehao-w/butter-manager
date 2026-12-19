@@ -751,3 +751,26 @@ it('drops the previous editable document when the replacement slot fails to load
   expect(screen.queryByLabelText('金钱')).toBeNull();
   expect(api.applySaveEdits).not.toHaveBeenCalled();
 });
+
+it('keeps mixed newlines in text edits and lets a single field be restored', async () => {
+  const original = 'first\r\nsecond\nthird';
+  vi.mocked(api.readEditableSave).mockResolvedValue({
+    ...doc(),
+    fields: [field('说明', original, 'string'), field('金钱', 5, 'number')],
+  });
+  render(<SaveEditor game={game} onClose={vi.fn()} />);
+  const open = await screen.findByRole('button', { name: '编辑文本 · 说明' });
+  fireEvent.change(screen.getByLabelText('金钱'), { target: { value: '20' } });
+  fireEvent.click(open);
+  const textarea = screen.getByLabelText('文本内容') as HTMLTextAreaElement;
+  expect(textarea.value).toBe('first\nsecond\nthird');
+  fireEvent.change(textarea, { target: { value: textarea.value + '!' } });
+  fireEvent.click(screen.getByRole('button', { name: '应用到待保存修改' }));
+  fireEvent.click(screen.getByRole('button', { name: '恢复原值 · 金钱' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存修改 (1)' }));
+  await waitFor(() =>
+    expect(api.applySaveEdits).toHaveBeenCalledWith('game', 'one', 'revision-1', [
+      { id: '说明', value: original + '!' },
+    ]),
+  );
+});

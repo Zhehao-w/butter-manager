@@ -1,6 +1,7 @@
 import {
   associate,
   importLaunch,
+  importQsp,
   inheritedLaunch,
   initialSelection,
   leaf,
@@ -42,7 +43,7 @@ import { ProgressBar } from './ProgressBar';
 import { ImportDuplicateDialog } from './ImportDuplicateDialog';
 import { ImportHistory, isImportRecord } from './ImportHistory';
 import { ImportPlanReview } from './ImportPlanReview';
-import { isQspFile, localQsp, qspConfig, suggestedPlayer } from './qsp';
+import { isQspFile, suggestedPlayer } from './qsp';
 import type {
   Game,
   ImportMatch,
@@ -281,7 +282,7 @@ export function ImportPage({
   visible: boolean;
   locked: boolean;
   onActive: (active: boolean) => void;
-  onUpdated: () => void;
+  onUpdated: (ids: string[]) => void | Promise<void>;
   onError: (message: string) => void;
   onOpenGame: (id: string) => void;
   recoveryIssues?: ImportRecoveryIssue[];
@@ -300,6 +301,7 @@ export function ImportPage({
   const [recycling, setRecycling] = useState(false);
   const [duplicateSource, setDuplicateSource] = useState<string | null>(null);
   const [matching, setMatching] = useState(false);
+  const planRevision = useRef(0);
   const [plans, setPlans] = useState<ImportPlan[]>([]);
   const pendingPlans = useMemo(
     () => plans.filter((p) => !['completed', 'withdrawn'].includes(p.status)),
@@ -327,7 +329,6 @@ export function ImportPage({
   const [rollbackIndex, setRollbackIndex] = useState(0);
   const [linkSource, setLinkSource] = useState<string | null>(null);
   const [linkSearch, setLinkSearch] = useState('');
-  const [initialized, setInitialized] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
   const scrollPositions = useRef<Record<string, number>>({});
   const lastSearch = useRef(search);
@@ -386,7 +387,13 @@ export function ImportPage({
             next[c.install_path].engine === 'Unknown' &&
             c.engine !== 'Unknown'
           )
-            next[c.install_path] = { ...next[c.install_path], engine: c.engine };
+            next[c.install_path] = {
+              ...next[c.install_path],
+              engine: c.engine,
+              ...(!next[c.install_path].strategyManual && c.engine === 'RPG Developer Bakin'
+                ? { mtool_strategy: 'BAKIN' as const }
+                : {}),
+            };
         }
         return next;
       });
@@ -427,7 +434,11 @@ export function ImportPage({
           .catch((e) => callbacks.current.onError(String(e)))
           .finally(() => setMatching(false));
       } else {
+        planRevision.current++;
         setRefreshingPlans(true);
+        const refresh = ['import_apply', 'import_withdraw', 'import_rollback'].includes(result.kind)
+          ? callbacks.current.onUpdated(result.registered_ids)
+          : undefined;
         void api
           .importPlans()
           .then((values) => {
@@ -476,9 +487,10 @@ export function ImportPage({
             }
           })
           .catch((e) => callbacks.current.onError(String(e)))
-          .finally(() => setRefreshingPlans(false));
-        if (['import_apply', 'import_withdraw', 'import_rollback'].includes(result.kind))
-          callbacks.current.onUpdated();
+          .finally(async () => {
+            await refresh;
+            setRefreshingPlans(false);
+          });
       }
       if (result.error) callbacks.current.onError(result.error);
       else if (result.status === 'completed')
@@ -501,14 +513,14 @@ export function ImportPage({
     onActive(busy || picking || recycling || refreshingPlans);
   }, [busy, picking, recycling, refreshingPlans, onActive]);
   useEffect(() => {
-    if (!visible || initialized) return;
+    if (!visible || busy || refreshingPlans) return;
+    const revision = planRevision.current;
     let stale = false;
     void api
       .importPlans()
       .then((values) => {
-        if (stale) return;
+        if (stale || revision !== planRevision.current) return;
         setPlans(values);
-        setInitialized(true);
       })
       .catch((e) => {
         if (!stale) callbacks.current.onError(String(e));
@@ -516,7 +528,7 @@ export function ImportPage({
     return () => {
       stale = true;
     };
-  }, [visible, initialized]);
+  }, [visible]);
   async function action(fn: () => Promise<void>) {
     setStarting(true);
     setNotice('');
@@ -682,6 +694,7 @@ export function ImportPage({
     setSelected(
       (current) => new Set([...current, ...selections.map((selection) => selection.source)]),
     );
+    planRevision.current++;
     setPlans((current) => current.filter((p) => p.id !== reviewed.id));
     setReviewingPlan(false);
     setPlanId(null);
@@ -1170,19 +1183,14 @@ export function ImportPage({
                                 update(
                                   source,
                                   engine === 'QSP'
-                                    ? {
-                                        engine: 'QSP',
+                                    ? { ...importQsp(choice, candidate), engine_override: true }
+                                    : {
+                                        ...choice.beforeQsp,
+                                        beforeQsp: undefined,
+                                        engine,
                                         engine_override: true,
-                                        mtool: false,
-                                        external_player:
-                                          choice.external_player ??
-                                          (candidate ? qspConfig(candidate) : null) ??
-                                          localQsp(),
-                                        executable: choice.external_player
-                                          ? choice.executable
-                                          : (candidate ? suggestedPlayer(candidate) : null) || '',
-                                      }
-                                    : { engine, engine_override: true, external_player: null },
+                                        external_player: null,
+                                      },
                                 )
                               }
                             />
@@ -1247,12 +1255,7 @@ export function ImportPage({
                                   const file = await api.chooseLaunchFile(source);
                                   if (!file) return;
                                   if (isQspFile(file)) {
-                                    update(source, {
-                                      engine: 'QSP',
-                                      executable: candidate?.qsp?.recommended_player || '',
-                                      external_player: localQsp(file),
-                                      mtool: false,
-                                    });
+                                    update(source, importQsp(choice, candidate, file));
                                     return;
                                   }
                                   const exe = launchFileKind(file) === 'exe';
@@ -1266,7 +1269,9 @@ export function ImportPage({
                                     executable: file,
                                     engine,
                                     ...(!exe ? { mtool: false } : {}),
-                                    ...(!choice.engine_override && engine !== choice.engine
+                                    ...(!choice.strategyManual &&
+                                    !choice.engine_override &&
+                                    engine !== choice.engine
                                       ? {
                                           mtool_strategy:
                                             engine === 'RPG Developer Bakin' ? 'BAKIN' : 'INJECT',
@@ -1296,6 +1301,7 @@ export function ImportPage({
                               onChange={(value) =>
                                 update(source, {
                                   mtool_strategy: value,
+                                  strategyManual: true,
                                   ...(value === 'BAKIN' ? { working_directory: '.' } : {}),
                                 })
                               }
@@ -1316,7 +1322,9 @@ export function ImportPage({
                           <details className="import-launch-update">
                             <summary>更新启动配置</summary>
                             <p className="muted">
-                              默认继承旧配置；新版目录或游戏位数改变时，可在此调整。
+                              {choice.engine === 'RPG Developer Bakin' && toolLaunch
+                                ? '优先推荐 Bakin 专用启动，其他配置默认继承旧版。'
+                                : '默认继承旧配置；新版目录或游戏位数改变时，可在此调整。'}
                             </p>
                             <div className="form-grid">
                               <div className="import-working-directory">
@@ -1368,7 +1376,9 @@ export function ImportPage({
                             </div>
                             <button
                               disabled={disabled}
-                              onClick={() => update(source, inheritedLaunch)}
+                              onClick={() =>
+                                update(source, { ...inheritedLaunch, strategyManual: true })
+                              }
                             >
                               恢复继承旧配置
                             </button>

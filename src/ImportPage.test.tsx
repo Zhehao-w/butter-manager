@@ -192,6 +192,42 @@ describe('batch import flow', () => {
       expect.objectContaining({ mtool_strategy: 'BAKIN', mtool: true }),
     );
   });
+  it('prefers a detected Bakin launcher on update and honors a manual strategy', async () => {
+    const installed = makeGame({ id: 'old', save_paths: ['<GAME>/Save'] });
+    vi.mocked(api.job).mockResolvedValue({
+      ...page,
+      changes: [{ ...candidate, engine: 'RPG Developer Bakin', mtool_detected: true }],
+    });
+    vi.mocked(api.importMatches).mockResolvedValue({
+      [candidate.install_path]: [
+        {
+          id: installed.id,
+          title: installed.display_title,
+          version: 'v1',
+          path: installed.install_path,
+          reason: '名称一致',
+        },
+      ],
+    });
+    renderNewImport({ games: [installed], settings: { ...settings, mtool_root: 'D:/Shared' } });
+    await expandSettings('启动配置');
+    const select = screen.getByRole('combobox', { name: 'MTool 启动策略' });
+    expect(select).toHaveProperty('value', 'BAKIN');
+    fireEvent.change(select, { target: { value: 'INJECT' } });
+    await expandSettings('基本信息');
+    const engine = screen.getByRole('combobox', { name: '引擎' });
+    fireEvent.change(engine, { target: { value: 'QSP' } });
+    fireEvent.change(engine, { target: { value: 'RPG Developer Bakin' } });
+    await waitForEnabledButton('预览导入与更新（1）');
+    fireEvent.click(screen.getByRole('button', { name: '预览导入与更新（1）' }));
+    await waitFor(() => expect(api.importPlan).toHaveBeenCalledOnce());
+    expect(vi.mocked(api.importPlan).mock.calls[0][1][0]).toMatchObject({
+      existing_id: 'old',
+      mtool: true,
+      executable: 'game.exe',
+      mtool_strategy: 'INJECT',
+    });
+  });
   it('inherits an installed Bakin strategy and resets an explicit update override', async () => {
     const installed = makeGame({
       id: 'bakin-old',

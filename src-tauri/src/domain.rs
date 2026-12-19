@@ -167,6 +167,11 @@ pub struct Game {
 }
 
 impl Game {
+    pub fn should_review_launch(&self, manual: bool) -> bool {
+        // Scanning can detect the Bakin strategy while retaining a hand-picked EXE.
+        manual || (self.launch_type == "MTOOL" && self.mtool_strategy == MToolStrategy::Bakin)
+    }
+
     pub fn game_executable(&self) -> Option<&str> {
         if self.launch_type == "MTOOL" {
             self.mtool_target_exe

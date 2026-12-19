@@ -775,9 +775,15 @@ async fn preview_mtool_launch(
     .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-fn start_library_check(state: State<'_, AppState>) -> CommandResult<String> {
+fn start_library_check(
+    state: State<'_, AppState>,
+    ids: Option<Vec<String>>,
+) -> CommandResult<String> {
     let _gate = state.activity.lock().map_err(|_| "操作锁不可用")?;
-    let games = with_db(&state, |db| db.games())?;
+    let games = with_db(&state, |db| match ids {
+        Some(ids) => db.games_by_ids(&ids),
+        None => db.games(),
+    })?;
     let job = state
         .tasks
         .begin("paths", String::new())
@@ -1311,7 +1317,7 @@ fn start_game_analysis(state: State<'_, AppState>, id: String) -> CommandResult<
         }));
         job.finish(match result {
             Ok(Ok(mut candidate)) if !job.stop() => {
-                candidate.review_launch = manual
+                candidate.review_launch = game.should_review_launch(manual)
                     && game.game_executable().is_some_and(|file| {
                         paths::launch_file(Path::new(&game.install_path), file).is_ok()
                     });

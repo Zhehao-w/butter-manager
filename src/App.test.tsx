@@ -1587,9 +1587,19 @@ describe('iteration interactions', () => {
       ),
     );
   });
-  it.each(['DIRECT', 'MTOOL'])(
+  it.each(['DIRECT', 'MTOOL'] as const)(
     'does not claim QSP files were detected after an unsaved QSP choice followed by %s',
     async (mode) => {
+      vi.mocked(api.games).mockResolvedValue([
+        {
+          ...game,
+          engine: 'Unity',
+          launch_type: mode,
+          working_directory: 'custom',
+          mtool_target_exe: mode === 'MTOOL' ? 'Other.exe' : null,
+          mtool_loader: 'loaders/custom.dll',
+        },
+      ]);
       const detail = await openDetail();
       showDetailTab('启动配置');
       const launchMode = within(detail).getByRole('combobox', { name: '启动方式' });
@@ -1599,6 +1609,10 @@ describe('iteration interactions', () => {
       fireEvent.change(launchMode, { target: { value: mode } });
       expect(within(detail).queryByText(/目录中发现 .qsp 文件/)).toBeNull();
       expect(within(detail).queryByRole('button', { name: '使用 QSP 启动' })).toBeNull();
+      expect(within(detail).getByRole('button', { name: '保存资料' })).toHaveProperty(
+        'disabled',
+        true,
+      );
       expect(api.startGameAnalysis).not.toHaveBeenCalled();
       expect(api.choosePlayerFile).not.toHaveBeenCalled();
       expect(api.saveGame).not.toHaveBeenCalled();
@@ -2911,6 +2925,8 @@ describe('iteration interactions', () => {
         expect.objectContaining({ launch_arguments: '-dx11 --profile "my saves"' }),
       ),
     );
+    const tab = within(modal).getByRole('tab', { name: '启动配置' });
+    expect(tab.querySelector('.detail-dirty-dot')).toBeTruthy();
     expect(api.saveGame).not.toHaveBeenCalled();
     await waitForEnabledButton('保存资料', within(modal));
     fireEvent.click(within(modal).getByRole('button', { name: '保存资料' }));
@@ -2920,6 +2936,7 @@ describe('iteration interactions', () => {
       ),
     );
     await waitForEnabledButton('启动', within(modal));
+    expect(tab.querySelector('.detail-dirty-dot')).toBeNull();
     fireEvent.click(within(modal).getByRole('button', { name: '关闭弹窗' }));
     fireEvent.click(await screen.findByRole('button', { name: `启动 ${game.display_title}` }));
     await waitFor(() => expect(vi.mocked(api.play).mock.lastCall).toEqual([game.id]));
@@ -4293,4 +4310,78 @@ describe('library sorting', () => {
       expect(viewport.querySelector('[data-library-game="game-4"]')).toBe(survivor);
     },
   );
+});
+
+it('refreshes the affected path after a rollback replaces a missing launch file', async () => {
+  vi.mocked(api.games)
+    .mockResolvedValueOnce([game])
+    .mockResolvedValue([{ ...game, display_title: 'Recovered', main_executable: 'new.exe' }]);
+  vi.mocked(api.startLibraryCheck).mockResolvedValueOnce('paths').mockResolvedValue('recheck');
+  vi.mocked(api.job).mockImplementation(async (id) =>
+    id === 'rollback'
+      ? makeJob({ id, kind: 'import_rollback', registered_ids: [game.id] })
+      : makeJob({
+          id,
+          kind: 'paths',
+          path_checks: [
+            {
+              id: game.id,
+              install_path: game.install_path,
+              state: id === 'paths' ? 'missing_launch' : 'available',
+              message: 'original',
+            },
+          ],
+        }),
+  );
+  vi.mocked(api.importPlans).mockResolvedValue([
+    {
+      id: 'plan',
+      status: 'completed',
+      root: config.game_root,
+      items: [
+        {
+          state: 'completed',
+          registered_id: game.id,
+          bytes: 1,
+          files: 1,
+          target: game.install_path,
+          blockers: [],
+          cross_volume: false,
+          error: null,
+          selection: {
+            existing_id: game.id,
+            title: 'Updated',
+            target_name: 'Updated',
+            source: 'D:/Incoming',
+            engine: 'Unity',
+            executable: 'old.exe',
+            version: game.current_version,
+            mtool: false,
+          },
+          update: {
+            old_version: 'v1',
+            required_bytes: 0,
+            quarantine: '',
+            saves: [],
+            rollback_available: true,
+          },
+        },
+      ],
+    },
+  ]);
+  vi.mocked(api.rollbackVersion).mockResolvedValue('rollback');
+  render(<App />);
+  await screen.findByText('启动文件缺失');
+  fireEvent.click(
+    within(screen.getByRole('navigation', { name: '主导航' })).getByRole('button', {
+      name: /导入/,
+    }),
+  );
+  fireEvent.click(await screen.findByRole('tab', { name: '导入记录 (1)' }));
+  for (const name of ['详情', '回退旧版本', '确认回退'])
+    fireEvent.click(await screen.findByRole('button', { name }));
+  await waitFor(() => expect(api.startLibraryCheck).toHaveBeenLastCalledWith([game.id]));
+  goLibrary();
+  await waitForEnabledButton('启动 Recovered');
+  expect(screen.queryByText('启动文件缺失')).toBeNull();
 });

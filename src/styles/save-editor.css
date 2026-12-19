@@ -353,3 +353,23 @@ button.save-editor-entry:active:not(:disabled) {
   font-size: 12px;
   line-height: 1.6;
 }
+.save-value-editor pre {
+  max-height: 120px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+.save-editor-field .save-restore {
+  flex: none;
+  min-height: 28px;
+  padding: 3px 7px;
+  font-size: 12px;
+  color: var(--accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .save-editor-field {
+    transition: background-color 180ms ease;
+  }
+}

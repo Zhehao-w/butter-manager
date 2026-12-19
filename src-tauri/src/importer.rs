@@ -639,7 +639,10 @@ impl ImportStore {
                     item.rollback_blocker =
                         match latest.filter(|entry| entry.operation == operation) {
                             None => Some("只能回退最近一次尚未回退的更新。"),
-                            Some(entry) if entry.path != item.target => {
+                            Some(entry)
+                                if paths::path_key(Path::new(&entry.path)).ok()
+                                    != paths::path_key(Path::new(&item.target)).ok() =>
+                            {
                                 Some("游戏目录已变更，无法按原路径回退。")
                             }
                             Some(entry) => match &recycled {

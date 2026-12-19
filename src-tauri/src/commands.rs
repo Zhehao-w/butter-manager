@@ -1317,7 +1317,7 @@ fn start_game_analysis(state: State<'_, AppState>, id: String) -> CommandResult<
         }));
         job.finish(match result {
             Ok(Ok(mut candidate)) if !job.stop() => {
-                candidate.review_launch = manual
+                candidate.review_launch = game.should_review_launch(manual)
                     && game.game_executable().is_some_and(|file| {
                         paths::launch_file(Path::new(&game.install_path), file).is_ok()
                     });

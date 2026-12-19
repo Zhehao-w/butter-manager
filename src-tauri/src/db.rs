@@ -2638,6 +2638,7 @@ mod tests {
             let changed = db.sync_mtool_defaults(std::slice::from_ref(&scan)).unwrap();
             assert_eq!(changed.len(), 1);
             assert_eq!(changed[0].engine, "RPG Developer Bakin");
+            assert!(changed[0].should_review_launch(db.manual_launch(&id).unwrap()));
             let mut expected = before;
             expected.engine = "RPG Developer Bakin".into();
             expected.engine_source = if known_engine { source } else { "detected" }.into();

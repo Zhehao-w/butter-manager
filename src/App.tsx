@@ -1,3 +1,4 @@
+import { engineLabel } from './engines';
 import { GameDetail } from './GameDetail';
 import { LaunchButton, launchBlockReason } from './LaunchButton';
 import { DiscardConfirmation } from './DiscardConfirmation';
@@ -96,7 +97,6 @@ const statusText: Record<string, string> = {
 };
 type SettingsSection = 'library' | 'mtool';
 type Choice = ScanChoice;
-const LIBRARY_ROW_HEIGHT = 72;
 const LIBRARY_CARD_HEIGHT = 288;
 const PLAYING_SORTS = ['follow', ...librarySorts] as const;
 
@@ -876,6 +876,7 @@ export default function App() {
       window.removeEventListener('resize', resize);
     };
   }, [layout, previewOpen, importOpen, settingsOpen]);
+  const rowHeight = compactTools ? 66 : 72;
   const virtualized = filtered.length > 50;
   const virtualItemKey = useMemo(
     () => (index: number) =>
@@ -891,7 +892,7 @@ export default function App() {
     count: layout === 'list' ? filtered.length : Math.ceil(filtered.length / cardColumns),
     getScrollElement: () => libraryScroll.current,
     getItemKey: virtualItemKey,
-    estimateSize: () => (layout === 'list' ? LIBRARY_ROW_HEIGHT : LIBRARY_CARD_HEIGHT),
+    estimateSize: () => (layout === 'list' ? rowHeight : LIBRARY_CARD_HEIGHT),
     gap: layout === 'list' ? 3 : 16,
     paddingStart: 3,
     paddingEnd: 3,
@@ -899,6 +900,9 @@ export default function App() {
     initialOffset: () => viewScroll.current.library,
     enabled: virtualized && !previewOpen && !importOpen && !settingsOpen,
   });
+  useLayoutEffect(() => {
+    virtualizer.measure();
+  }, [rowHeight, layout, virtualizer]);
   const libraryRows = virtualized
     ? virtualizer.getVirtualItems().map((row) => ({ game: filtered[row.index], row }))
     : filtered.map((game) => ({ game, row: null }));
@@ -1320,7 +1324,7 @@ export default function App() {
                 className="library-content"
                 style={
                   {
-                    '--library-row-height': `${LIBRARY_ROW_HEIGHT}px`,
+                    '--library-row-height': `${rowHeight}px`,
                     '--library-card-height': `${LIBRARY_CARD_HEIGHT}px`,
                   } as CSSProperties
                 }
@@ -1422,8 +1426,8 @@ export default function App() {
                           <td>
                             <LaunchBadge game={g} />
                           </td>
-                          <td title={g.engine === 'Unknown' ? '引擎未识别' : undefined}>
-                            {g.engine === 'Unknown' ? '-' : g.engine}
+                          <td title={g.engine === 'Unknown' ? '引擎未识别' : g.engine}>
+                            {g.engine === 'Unknown' ? '-' : engineLabel(g.engine)}
                           </td>
                           <td className="library-activity-cell">
                             <span title={`上次运行：${formatTime(g.last_launched_at)}`}>
@@ -1529,7 +1533,9 @@ export default function App() {
                                 className="card-engine"
                                 title={g.engine === 'Unknown' ? '引擎未识别' : g.engine}
                               >
-                                <span>{g.engine === 'Unknown' ? '引擎未识别' : g.engine}</span>
+                                <span>
+                                  {g.engine === 'Unknown' ? '引擎未识别' : engineLabel(g.engine)}
+                                </span>
                                 <GameTags tags={g.tags} />
                               </span>
                               <span className="card-last-played">

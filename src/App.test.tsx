@@ -2925,6 +2925,8 @@ describe('iteration interactions', () => {
         expect.objectContaining({ launch_arguments: '-dx11 --profile "my saves"' }),
       ),
     );
+    const tab = within(modal).getByRole('tab', { name: '启动配置' });
+    expect(tab.querySelector('.detail-dirty-dot')).toBeTruthy();
     expect(api.saveGame).not.toHaveBeenCalled();
     await waitForEnabledButton('保存资料', within(modal));
     fireEvent.click(within(modal).getByRole('button', { name: '保存资料' }));
@@ -2934,6 +2936,7 @@ describe('iteration interactions', () => {
       ),
     );
     await waitForEnabledButton('启动', within(modal));
+    expect(tab.querySelector('.detail-dirty-dot')).toBeNull();
     fireEvent.click(within(modal).getByRole('button', { name: '关闭弹窗' }));
     fireEvent.click(await screen.findByRole('button', { name: `启动 ${game.display_title}` }));
     await waitFor(() => expect(vi.mocked(api.play).mock.lastCall).toEqual([game.id]));

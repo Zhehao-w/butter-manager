@@ -428,15 +428,19 @@ export function GameDetail({
   // The backend validates the current paths again before executing anything.
   const launchCheck =
     !launchChanged || pathCheck?.state === 'missing_directory' ? pathCheck : undefined;
-  const dirty =
-    launchChanged ||
-    (['canonical_title', 'display_title', 'current_version', 'engine'] as const).some(
-      (key) => draft[key] !== game[key],
-    ) ||
-    !!tagInput.trim() ||
-    JSON.stringify(draft.tags ?? []) !== JSON.stringify(game.tags) ||
-    aliases !== game.aliases.join('\n') ||
-    saves !== game.save_paths.join('\n');
+  const changedTabs: Record<DetailTab, boolean> = {
+    basic:
+      (['canonical_title', 'display_title', 'current_version', 'engine'] as const).some(
+        (key) => draft[key] !== game[key],
+      ) ||
+      !!tagInput.trim() ||
+      JSON.stringify(draft.tags ?? []) !== JSON.stringify(game.tags),
+    launch: launchChanged,
+    aliases: aliases !== game.aliases.join('\n'),
+    saves: saves !== game.save_paths.join('\n'),
+    records: false,
+  };
+  const dirty = Object.values(changedTabs).some(Boolean);
   const copiedPath = '游戏目录路径已复制。';
   const detailStatus = detailNotice?.message || analysisNotice;
   const close = () => {
@@ -687,6 +691,8 @@ export function GameDetail({
                   id={`${formId}-${key}-tab`}
                   role="tab"
                   aria-selected={detailTab === key}
+                  aria-description={changedTabs[key] ? '有未保存的修改' : undefined}
+                  title={changedTabs[key] ? label + ' · 有未保存的修改' : undefined}
                   aria-controls={`${formId}-${key}-panel`}
                   tabIndex={detailTab === key ? 0 : -1}
                   onClick={() => selectDetailTab(key)}
@@ -708,6 +714,7 @@ export function GameDetail({
                 >
                   <Icon name={icon} size={18} />
                   {label}
+                  {changedTabs[key] && <span className="detail-dirty-dot" aria-hidden="true" />}
                 </button>
               ))}
             </div>
@@ -795,7 +802,7 @@ export function GameDetail({
                   />
                 </label>
                 <p className="muted full detail-name-help">
-                  标准名称用于游戏识别与关联。目录名请在「记录与管理 → 重命名目录」修改。
+                  标准名称用于识别与关联。改目录名请到「记录与管理 → 重命名目录」。
                 </p>
                 <label>
                   游戏引擎
@@ -808,7 +815,7 @@ export function GameDetail({
                       else field('engine', engine);
                     }}
                   />
-                  <span className="muted">手动修改后会保留；也可选择自定义引擎。</span>
+                  <span className="muted">支持自定义引擎。</span>
                 </label>
                 <fieldset className="detail-play-status-field">
                   <legend>游玩状态</legend>
@@ -818,7 +825,7 @@ export function GameDetail({
                     saving={!!pendingStatus.current}
                     onChange={(status) => void saveStatus(status)}
                   />
-                  <span className="muted">更改后自动保存；成功启动标记为正在玩，已通关保留。</span>
+                  <span className="muted">自动保存。启动后标为正在玩，已通关除外。</span>
                 </fieldset>
                 <label>
                   版本

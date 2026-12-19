@@ -450,3 +450,28 @@ button.detail-footer-path {
 .detail-card textarea {
   background: #f9fbff;
 }
+
+.detail-actions > button:not(.primary, .save-editor-entry, :hover) {
+  background: #ffffffdc;
+  border-color: #dce8fa;
+  color: #385477;
+  box-shadow: none;
+}
+
+.detail-tabs button {
+  position: relative;
+}
+.detail-dirty-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .detail-dirty-dot {
+    animation: content-enter var(--motion-fast) ease-out;
+  }
+}

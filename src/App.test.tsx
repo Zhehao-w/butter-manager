@@ -2660,6 +2660,20 @@ describe('iteration interactions', () => {
     );
   });
 
+  it('opens the bundled notices for each dependency from settings', async () => {
+    render(<App />);
+    await waitForEnabledButton('设置');
+    openConfig('设置');
+    for (const [button, content] of [
+      [/开源图标：Lucide/, /Feather-derived icons/],
+      [/依赖组件：TanStack/, /Unity save codecs/],
+    ]) {
+      fireEvent.click(screen.getByRole('button', { name: button }));
+      const dialog = await screen.findByRole('dialog', { name: /许可说明/ });
+      expect(await within(dialog).findByText(content)).toBeTruthy();
+      fireEvent.click(within(dialog).getByRole('button', { name: '关闭弹窗' }));
+    }
+  });
   it('uses the native directory picker inside settings and retains unsaved edits on rejected close', async () => {
     render(<App />);
     await waitForEnabledButton('设置');

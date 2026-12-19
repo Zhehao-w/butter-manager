@@ -37,7 +37,6 @@ import { ImportMemories } from './ImportMemories';
 import { QspConfiguration } from './QspConfiguration';
 import { EngineSelect } from './EngineSelect';
 import { FolderErrorDialog } from './FolderErrorDialog';
-import { SaveEditor } from './SaveEditor';
 import { SaveDiscovery } from './SaveDiscovery';
 import { pathKey } from './paths';
 import { RenpyAppdataCleanup } from './RenpyAppdataCleanup';
@@ -224,15 +223,23 @@ export function GameDetail({
   const [aliases, setAliases] = useState(game.aliases.join('\n'));
   const [saves, setSaves] = useState(game.save_paths.join('\n'));
   const [saveToOpen, setSaveToOpen] = useState('');
-  const [saveEditorOpen, setSaveEditorOpen] = useState(false);
+  const [SaveEditor, setSaveEditor] = useState<typeof import('./SaveEditor').SaveEditor | null>(
+    null,
+  );
+  const [openingEditor, setOpeningEditor] = useState(false);
   const editorSaveBaseline = useRef<string | null>(null);
   async function openSaveEditor() {
+    if (openingEditor) return;
+    setOpeningEditor(true);
     try {
       if (pendingStatus.current) await pendingStatus.current;
       editorSaveBaseline.current = saves;
-      setSaveEditorOpen(true);
+      const editor = await import('./SaveEditor');
+      setSaveEditor(() => editor.SaveEditor);
     } catch (reason) {
-      setMessage(String(reason));
+      setMessage('无法打开存档编辑器，请重试。' + String(reason));
+    } finally {
+      setOpeningEditor(false);
     }
   }
   const saveLocations = lines(saves);
@@ -659,7 +666,7 @@ export function GameDetail({
                 <button
                   type="button"
                   className="save-editor-entry"
-                  disabled={busy || confirmClose}
+                  disabled={busy || confirmClose || openingEditor}
                   onClick={openSaveEditor}
                 >
                   <Icon name="save" size={20} />
@@ -1117,7 +1124,12 @@ export function GameDetail({
                   </label>
                 )}
                 <div className="save-location-actions full">
-                  <button type="button" className="save-editor-entry" onClick={openSaveEditor}>
+                  <button
+                    type="button"
+                    className="save-editor-entry"
+                    disabled={openingEditor}
+                    onClick={openSaveEditor}
+                  >
                     <Icon name="save" size={16} />
                     编辑存档
                   </button>
@@ -1231,10 +1243,10 @@ export function GameDetail({
           )}
         </details>
       </div>
-      {saveEditorOpen && (
+      {SaveEditor && (
         <SaveEditor
           game={game}
-          onClose={() => setSaveEditorOpen(false)}
+          onClose={() => setSaveEditor(null)}
           onDetectedLocations={(paths) => {
             const baseline = editorSaveBaseline.current;
             if (

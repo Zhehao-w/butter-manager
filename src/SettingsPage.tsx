@@ -2,7 +2,6 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } f
 import { version as appVersion } from '../package.json';
 import { api } from './api';
 import { DiscardConfirmation } from './DiscardConfirmation';
-import { iconLicense, virtualLicense } from './iconCredits';
 import { LibraryRelocation } from './LibraryRelocation';
 import type { Settings, ToolCheck, LibraryRelocationReport } from './types';
 import { PathInput, BrowseButton, CardTitle, CodeBlock, Icon, Modal, PageHeader } from './ui';
@@ -10,6 +9,17 @@ import { useWindowCloseGuard } from './windowClose';
 
 declare const __BUILD_COMMIT__: string;
 export type SettingsSection = 'library' | 'mtool';
+
+function LicenseText({ icons }: { icons: boolean }) {
+  const [credits, setCredits] = useState<typeof import('./iconCredits') | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    void import('./iconCredits').then(setCredits, () => setFailed(true));
+  }, []);
+  if (failed) return <p role="alert">许可说明加载失败，请关闭后重试。</p>;
+  if (!credits) return <p role="status">正在加载许可说明…</p>;
+  return <CodeBlock>{icons ? credits.iconLicense : credits.virtualLicense}</CodeBlock>;
+}
 
 export function SettingsPage({
   settings,
@@ -441,7 +451,7 @@ export function SettingsPage({
           className="settings-license-modal"
           onClose={() => setLicenseOpen(null)}
         >
-          <CodeBlock>{licenseOpen === 'icons' ? iconLicense : virtualLicense}</CodeBlock>
+          <LicenseText icons={licenseOpen === 'icons'} />
         </Modal>
       )}
     </section>

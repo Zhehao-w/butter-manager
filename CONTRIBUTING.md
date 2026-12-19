@@ -45,6 +45,12 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml --no-default-features -
 
 测试应覆盖用户可观察行为和失败边界，避免只镜像实现或为相同交互重复建立夹具。查重状态和 UUID 组合、删除对象保护、导入部分成功及返回调整、清理失败与中断恢复不可因合并测试而丢失覆盖。当前数量与整理明细见 [本次测试精简记录](docs/test-suite-cleanup-2026-10-13.md)；历史记录见 [验证记录](docs/validation.md) 和 [测试审查](docs/test-audit-2026-10-08.md)。
 
+## 游戏资料与导入
+
+- `src/App.tsx` 管理游戏库和页面切换，`src/GameDetail.tsx` 管理详情草稿。扫描结果与草稿的合并规则在 `src/gameSync.ts`。详情保存时，`Database::save_detail` 会对照编辑基准保留并发更新，启动配置作为一组处理。
+- `src/importDraft.ts` 处理新包默认值、切换关联、启动配置继承和预览提交。更新时省略启动参数表示继承，空字符串表示明确清空。仅用于界面的版本请求和手动编辑标记不写入导入计划。
+- `src/styles.css` 按顺序引入 `src/styles/` 下的样式。调整公共规则时同时核对小窗口、弹窗和减少动态效果模式。
+
 ## 修改约定
 
 - 复用现有控件、任务进度和滚动机制；界面文案解释用户需要做的选择。

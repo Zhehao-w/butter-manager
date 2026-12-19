@@ -1,0 +1,355 @@
+.modal.save-editor {
+  width: min(920px, calc(100vw - 48px));
+  height: min(750px, calc(100dvh - 40px));
+}
+.save-editor .modal-scroll-shell > .modal-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  scrollbar-gutter: auto;
+  padding: 14px 26px;
+}
+.save-editor .modal-body > :not(.save-editor-fields) {
+  flex-shrink: 0;
+}
+.save-editor .modal-header {
+  padding: 14px 26px;
+}
+.save-editor .modal-scroll-shell {
+  padding: 0;
+}
+.save-editor .modal-footer {
+  display: flex;
+  flex: none;
+  padding: 12px 26px;
+  border-top: 1px solid var(--line);
+  background: #f6f9ff;
+  gap: 20px;
+  align-items: center;
+}
+.save-editor .modal-footer > button {
+  flex-shrink: 0;
+  min-width: 112px;
+}
+button.save-editor-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #cc4778;
+  background: #ffe8f0;
+  border-color: #f5b6cc;
+  box-shadow: 0 3px 9px #eb679114;
+}
+button.save-editor-entry:hover:not(:disabled) {
+  color: #c5396b;
+  background: #ffdae7;
+  border-color: #f29bb9;
+}
+button.save-editor-entry:active:not(:disabled) {
+  background: #ffcadd;
+}
+.save-editor-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.save-editor-password {
+  display: grid;
+  grid-template-columns: auto minmax(80px, 1fr) auto;
+  gap: 8px 10px;
+  align-items: center;
+  margin-top: 12px;
+}
+.save-editor-password label {
+  margin: 0;
+  font-size: 12px;
+}
+.save-editor-password input {
+  min-width: 0;
+  height: 34px;
+}
+.save-editor-password button {
+  min-height: 34px;
+  padding: 5px 12px;
+}
+.save-editor-password p {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 12px;
+}
+.save-editor-signature {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 12px;
+}
+.save-editor-signature > span {
+  margin-right: auto;
+  color: var(--muted);
+}
+.save-editor-signature button {
+  min-height: 32px;
+  padding: 4px 10px;
+}
+.save-editor-toolbar label {
+  margin: 0;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.save-editor-toolbar select {
+  flex: 1;
+  min-width: 0;
+  width: 0;
+  height: 34px;
+  padding: 5px 36px 5px 10px;
+}
+.save-editor-toolbar button {
+  min-height: 34px;
+  padding: 5px 12px;
+}
+.save-editor-metadata {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: 8px 0 10px;
+  min-width: 0;
+}
+.save-editor-metadata.is-renpy {
+  height: 40px;
+}
+.save-editor-preview {
+  flex: 0 0 72px;
+  height: 40px;
+}
+.save-editor-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 8px;
+}
+.save-editor-metadata-text {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  font-size: 12px;
+}
+.save-editor-metadata-text > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.save-editor-metadata-text > span:first-child {
+  flex-shrink: 0;
+}
+.save-editor-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.save-editor-filters .search {
+  min-width: min(220px, 100%);
+}
+.save-editor-filters .search input {
+  height: 34px;
+  padding: 5px 38px;
+}
+.save-editor-filters .save-editor-modified-toggle {
+  min-height: 34px;
+  padding: 3px 10px;
+}
+.save-editor-filters .save-editor-modified-toggle[aria-pressed='true'] {
+  background: #e7f0ff;
+  border-color: #bcd4ff;
+  color: #1672ff;
+}
+.save-editor-tabs {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  background: #e7f0ff;
+  border: 1px solid #cddfff;
+  border-radius: 11px;
+  width: fit-content;
+}
+.save-editor-tabs button {
+  min-height: 28px;
+  padding: 3px 10px;
+  border-radius: 8px;
+  border-color: transparent;
+  background: transparent;
+}
+.save-editor-tabs button[aria-selected='true'] {
+  background: white;
+  border-color: #bcd4ff;
+  color: #1672ff;
+}
+.save-editor-fields {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid #dce8ff;
+  border-radius: 14px;
+  background: #fff;
+  margin-top: 10px;
+  scrollbar-gutter: stable;
+}
+.save-editor-empty {
+  margin: 0;
+  padding: 16px 14px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.save-editor-field {
+  height: var(--save-editor-row-height);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 6px 14px;
+  border-bottom: 1px solid #edf3ff;
+  box-sizing: border-box;
+  font-size: 13px;
+}
+.save-editor-field.is-changed {
+  background: #f0f6ff;
+}
+.save-editor-field.is-child {
+  padding-left: 34px;
+}
+.save-editor-expand {
+  padding: 0;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  flex: 0 0 24px;
+  border: none;
+  background: transparent;
+}
+.save-editor-value-button {
+  height: 32px;
+  min-height: 0;
+  max-width: min(220px, 40%);
+  padding: 4px 10px;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.save-value-editor .modal-body label,
+.save-null-editor {
+  display: grid;
+  gap: 10px;
+}
+.save-value-editor textarea {
+  resize: vertical;
+  min-height: 140px;
+  max-height: 240px;
+  font-family: inherit;
+}
+.save-editor-field-info {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.save-editor-field-info label,
+.save-editor-field-info span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.save-editor-field-info > span {
+  font-size: 11px;
+}
+.save-value-preview {
+  color: #385e91;
+  font-variant-numeric: tabular-nums;
+}
+.save-editor-field-info mark {
+  background: #ffe7ab;
+  color: #543d0b;
+  border-radius: 3px;
+}
+.save-editor-field-info strong {
+  font-weight: 500;
+}
+.save-editor-field input:not([type='checkbox']) {
+  width: min(180px, 35%);
+  height: 32px;
+  padding: 5px 9px;
+  flex-shrink: 0;
+  font-size: 12px;
+}
+.save-editor-field input.save-editor-switch {
+  appearance: none;
+  width: 38px;
+  height: 22px;
+  border-radius: 14px;
+  padding: 0;
+  flex: 0 0 38px;
+  background: #d7e3f4;
+  border: none;
+  cursor: pointer;
+  position: relative;
+  transition: background 150ms;
+}
+.save-editor-switch::after {
+  content: '';
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  top: 3px;
+  left: 3px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 3px #5678a644;
+  transition: transform 150ms;
+}
+.save-editor-field input.save-editor-switch:checked {
+  background: #287fff;
+}
+.save-editor-switch:checked::after {
+  transform: translateX(16px);
+}
+.save-editor-readonly {
+  max-width: 220px;
+  font-size: 12px;
+  color: #7890b1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.save-editor-dirty {
+  margin-left: 10px;
+  font-size: 10px;
+  color: #2175ed;
+  background: #deebff;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+.save-editor-warning {
+  font-size: 12px;
+  line-height: 1.6;
+  color: #97702c;
+  padding: 9px 12px;
+  background: #fff6e7;
+  border-radius: 10px;
+}
+.save-editor-success {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #15907f;
+  font-size: 13px;
+}
+.save-editor-hint {
+  flex: 1;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+}

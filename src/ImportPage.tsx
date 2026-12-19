@@ -1,7 +1,16 @@
-import { suggestedMtoolStrategy } from './scan';
+import {
+  associate,
+  importLaunch,
+  inheritedLaunch,
+  initialSelection,
+  leaf,
+  prepareSelection,
+  versionFile,
+  type ImportDraft,
+} from './importDraft';
 import { MToolStrategyField } from './MToolStrategyField';
 import { LaunchArgumentsField } from './LaunchArgumentsField';
-import { launchArgumentsError, supportsLaunchArguments } from './launchArguments';
+import { supportsLaunchArguments } from './launchArguments';
 import {
   Children,
   isValidElement,
@@ -46,30 +55,6 @@ import type {
   JobPage,
 } from './types';
 
-type ImportDraft = ImportSelection & { versionManual?: boolean; versionRequest?: symbol };
-const versionFile = (choice: ImportSelection) =>
-  choice.external_player ? choice.external_player.game_file : choice.executable || null;
-
-const leaf = (path: string) => path.replaceAll('\\', '/').split('/').filter(Boolean).at(-1) || '';
-function initialSelection(c: ScanCandidate): ImportSelection {
-  return {
-    source: c.install_path,
-    title: c.suggested_title,
-    target_name: leaf(c.install_path),
-    version: c.suggested_version,
-    engine: c.engine,
-    mtool_strategy: suggestedMtoolStrategy(c),
-    executable: suggestedPlayer(c) || '',
-    external_player: qspConfig(c),
-    mtool:
-      !c.qsp && (!!c.bundled_mtool?.length || !!c.mtool_detected || !!c.external_mtool_translation),
-    ...(c.bundled_mtool?.length ? { cleanup_mtool: true } : {}),
-    existing_id: null,
-    new_override: false,
-    preserve_saves: true,
-    saves_confirmed: false,
-  };
-}
 const capsuleTitle = (title: string) => {
   const characters = Array.from(title);
   return characters.length > 32 ? characters.slice(0, 32).join('') + '…' : title;
@@ -431,16 +416,11 @@ export function ImportPage({
                   !sourcesToConfirm.current.has(source) &&
                   !next[source].existing_id
                 )
-                  next[source] = {
-                    ...next[source],
-                    existing_id: suggestions[0].id,
-                    engine:
-                      next[source].engine === 'Unknown' && !next[source].engine_override
-                        ? (gamesById.get(suggestions[0].id)?.engine ?? 'Unknown')
-                        : next[source].engine,
-                    mtool_strategy: undefined,
-                    remember_association: true,
-                  };
+                  next[source] = associate(
+                    next[source],
+                    suggestions[0].id,
+                    gamesById.get(suggestions[0].id),
+                  );
               return next;
             });
           })
@@ -620,29 +600,18 @@ export function ImportPage({
           });
       }
     }
-    if (change.existing_id || change.new_override) sourcesToConfirm.current.delete(source);
+    setChoices((current) => ({ ...current, [source]: { ...current[source], ...change } }));
+  }
+  function changeAssociation(source: string, id: string | null) {
+    sourcesToConfirm.current.delete(source);
     setChoices((current) => ({
       ...current,
-      [source]: {
-        ...current[source],
-        ...(Object.hasOwn(change, 'existing_id') &&
-        change.existing_id !== current[source].existing_id
-          ? {
-              mtool_strategy: change.existing_id ? undefined : suggestedMtoolStrategy(candidate),
-              engine:
-                !current[source].engine_override &&
-                candidate?.engine === 'Unknown' &&
-                current[source].executable === suggestedPlayer(candidate)
-                  ? (gamesById.get(change.existing_id ?? '')?.engine ?? 'Unknown')
-                  : current[source].engine,
-              working_directory: undefined,
-              launch_arguments: undefined,
-              mtool_loader: undefined,
-              remember_association: !!change.existing_id && change.new_override !== true,
-            }
-          : {}),
-        ...change,
-      },
+      [source]: associate(
+        current[source],
+        id,
+        gamesById.get(id ?? ''),
+        candidatesByPath.get(source),
+      ),
     }));
   }
   const sortedCandidates = useMemo(
@@ -745,13 +714,11 @@ export function ImportPage({
     for (const { install_path: source } of newCandidates) {
       const choice = choices[source];
       if (!selected.has(source) || !choice) continue;
-      const { versionManual: _, versionRequest, ...selection } = choice;
-      if (versionRequest) selectionIssue ||= '正在识别启动文件版本…';
-      const error = launchArgumentsError(
-        choice.launch_arguments ?? gamesById.get(choice.existing_id ?? '')?.launch_arguments ?? '',
+      const { selection, issue } = prepareSelection(
+        choice,
+        gamesById.get(choice.existing_id ?? ''),
       );
-      if (supportsLaunchArguments(choice)) selectionIssue ||= error;
-      else if (error) delete selection.launch_arguments;
+      selectionIssue ||= issue;
       validSelections.push(selection);
       if (
         !choice.existing_id &&
@@ -996,8 +963,10 @@ export function ImportPage({
               const saveIssue =
                 !!existing && !existing.save_paths.length && choice.preserve_saves !== false;
               const toolLaunch = !!choice.mtool;
-              const strategy = choice.mtool_strategy ?? existing?.mtool_strategy ?? 'INJECT';
-              const launchArguments = choice.launch_arguments ?? existing?.launch_arguments ?? '';
+              const { strategy, launchArguments, workingDirectory, loader } = importLaunch(
+                choice,
+                existing,
+              );
               const hasLaunchArguments =
                 supportsLaunchArguments(choice) && !!launchArguments.trim();
               const mtoolIssue =
@@ -1337,7 +1306,7 @@ export function ImportPage({
                         {supportsLaunchArguments(choice) && (
                           <div className="form-grid">
                             <LaunchArgumentsField
-                              value={choice.launch_arguments ?? existing?.launch_arguments ?? ''}
+                              value={launchArguments}
                               onChange={(value) => update(source, { launch_arguments: value })}
                               disabled={disabled}
                             />
@@ -1360,11 +1329,7 @@ export function ImportPage({
                                   <input
                                     id={`import-working-directory-${encodeURIComponent(source)}`}
                                     readOnly={toolLaunch && strategy === 'BAKIN'}
-                                    value={
-                                      toolLaunch && strategy === 'BAKIN'
-                                        ? '.'
-                                        : (choice.working_directory ?? existing.working_directory)
-                                    }
+                                    value={workingDirectory}
                                     disabled={disabled}
                                     onChange={(e) =>
                                       update(source, { working_directory: e.target.value })
@@ -1376,7 +1341,7 @@ export function ImportPage({
                                       void action(async () => {
                                         const directory = await api.chooseWorkingDirectory(
                                           source,
-                                          choice.working_directory ?? existing.working_directory,
+                                          workingDirectory,
                                         );
                                         if (directory !== null)
                                           update(source, { working_directory: directory });
@@ -1391,7 +1356,7 @@ export function ImportPage({
                                 <label>
                                   MTool loader（相对公共 MTool 目录）
                                   <input
-                                    value={choice.mtool_loader ?? existing.mtool_loader ?? ''}
+                                    value={loader}
                                     placeholder="自动识别；留空可改为自动"
                                     disabled={disabled}
                                     onChange={(e) =>
@@ -1403,14 +1368,7 @@ export function ImportPage({
                             </div>
                             <button
                               disabled={disabled}
-                              onClick={() =>
-                                update(source, {
-                                  mtool_strategy: undefined,
-                                  working_directory: undefined,
-                                  launch_arguments: undefined,
-                                  mtool_loader: undefined,
-                                })
-                              }
+                              onClick={() => update(source, inheritedLaunch)}
                             >
                               恢复继承旧配置
                             </button>
@@ -1485,14 +1443,7 @@ export function ImportPage({
                                           : 'import-match-candidate'
                                       }
                                       disabled={disabled || choice.existing_id === match.id}
-                                      onClick={() =>
-                                        update(source, {
-                                          existing_id: match.id,
-                                          new_override: false,
-                                          saves_confirmed: false,
-                                          preserve_saves: true,
-                                        })
-                                      }
+                                      onClick={() => changeAssociation(source, match.id)}
                                     >
                                       <span
                                         className="import-association-title"
@@ -1532,13 +1483,7 @@ export function ImportPage({
                             {(choice.existing_id || associationIssue) && (
                               <button
                                 disabled={disabled}
-                                onClick={() =>
-                                  update(source, {
-                                    existing_id: null,
-                                    new_override: true,
-                                    saves_confirmed: false,
-                                  })
-                                }
+                                onClick={() => changeAssociation(source, null)}
                               >
                                 改为新游戏
                               </button>
@@ -1937,12 +1882,7 @@ export function ImportPage({
               <button
                 key={g.id}
                 onClick={() => {
-                  update(linkSource, {
-                    existing_id: g.id,
-                    new_override: false,
-                    saves_confirmed: false,
-                    preserve_saves: true,
-                  });
+                  changeAssociation(linkSource, g.id);
                   setLinkSource(null);
                 }}
               >

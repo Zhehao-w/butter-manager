@@ -138,3 +138,38 @@ export function TaskBanner({
     </section>
   );
 }
+
+export function TaskProgress({ page, onCancel }: { page: JobPage; onCancel: () => void }) {
+  return (
+    <section className="panel task-panel" role="status">
+      <div className="section-heading">
+        <div>
+          <h3>
+            {page.kind === 'analysis' ? '分析' : '加入游戏库'} ·{' '}
+            {page.status === 'cancel_requested' ? '正在取消，等待磁盘操作返回…' : page.phase}
+          </h3>
+          <p>
+            {page.total
+              ? `${page.processed} / ${page.total}`
+              : `已发现 ${page.change_count} 个目录`}{' '}
+            · {(page.elapsed_ms / 1000).toFixed(1)} 秒
+          </p>
+        </div>
+        <button disabled={page.status === 'cancel_requested'} onClick={onCancel}>
+          取消任务
+        </button>
+      </div>
+      {page.total > 0 && (
+        <ProgressBar label="任务完成进度" max={page.total} value={page.processed} />
+      )}
+      {page.idle_ms >= 3000 && page.status === 'running' && (
+        <p className="muted">目录读取较久，可能正在等待磁盘响应。可以取消当前任务。</p>
+      )}
+      {Object.entries(page.active).map(([path, current]) => (
+        <div className="active-item" key={path}>
+          <span className="path">{current}</span>
+        </div>
+      ))}
+    </section>
+  );
+}

@@ -1130,8 +1130,20 @@ impl Database {
                 edit.launch_arguments = None;
                 edit.mtool_strategy = None;
             }
+            if edit.canonical_title == base.canonical_title {
+                edit.canonical_title.clone_from(&existing.canonical_title);
+            }
+            if edit.display_title == base.display_title {
+                edit.display_title.clone_from(&existing.display_title);
+            }
+            if edit.current_version == base.current_version {
+                edit.current_version.clone_from(&existing.current_version);
+            }
             if edit.engine == base.engine {
                 edit.engine.clone_from(&existing.engine);
+            }
+            if edit.aliases == base.aliases {
+                edit.aliases.clone_from(&existing.aliases);
             }
             if edit.save_paths == base.save_paths {
                 edit.save_paths.clone_from(&existing.save_paths);
@@ -1216,77 +1228,79 @@ impl Database {
             )?;
         }
         let transaction = self.connection.transaction()?;
-        let engine_source: String = if engine != existing.engine {
-            "manual".into()
-        } else {
-            transaction.query_row(
-                "SELECT engine_source FROM games WHERE id=?1",
-                [&edit.id],
-                |r| r.get(0),
-            )?
-        };
-        let version_source = if edit.current_version == existing.current_version {
-            &existing.version_source
-        } else {
-            "manual"
-        };
-        transaction.execute("UPDATE games SET canonical_title=?2,display_title=?3,current_version=?4,version_source=?5,main_executable=?6,launch_type=?7,mtool_target_exe=?8,mtool_loader=?9,working_directory=?10,engine=?11,engine_source=?12,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1",
-            params![edit.id, edit.canonical_title.trim(), edit.display_title.trim(), edit.current_version.trim(), version_source, edit.main_executable, edit.launch_type, edit.mtool_target_exe, edit.mtool_loader, edit.working_directory, engine, engine_source])?;
         transaction.execute(
-            "UPDATE games SET mtool_strategy=?2 WHERE id=?1",
-            params![edit.id, mtool_strategy.as_str()],
-        )?;
-        transaction.execute(
-            "UPDATE games SET launch_arguments=?2 WHERE id=?1",
-            params![edit.id, launch_arguments],
-        )?;
-        transaction.execute(
-            "UPDATE games SET external_player=?2 WHERE id=?1",
+            "UPDATE games SET canonical_title=?2, display_title=?3,
+             version_source=CASE WHEN current_version<>?4 THEN 'manual' ELSE version_source END,
+             current_version=?4,
+             engine_source=CASE WHEN engine<>?5 THEN 'manual' ELSE engine_source END,
+             engine=?5, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1",
             params![
                 edit.id,
-                edit.external_player
-                    .as_ref()
-                    .map(serde_json::to_string)
-                    .transpose()
-                    .map_err(|e| Error::Validation(e.to_string()))?
+                edit.canonical_title.trim(),
+                edit.display_title.trim(),
+                edit.current_version.trim(),
+                engine
             ],
         )?;
+        // Validation above can normalize the target and player. Compare the final values.
         if launch_changed(&edit, &existing) {
             transaction.execute(
-                "UPDATE games SET launch_source='manual' WHERE id=?1",
-                [&edit.id],
+                "UPDATE games SET main_executable=?2, launch_type=?3, mtool_target_exe=?4,
+                 mtool_loader=?5, working_directory=?6, mtool_strategy=?7, launch_arguments=?8,
+                 external_player=?9, launch_source='manual' WHERE id=?1",
+                params![
+                    edit.id,
+                    edit.main_executable,
+                    edit.launch_type,
+                    edit.mtool_target_exe,
+                    edit.mtool_loader,
+                    edit.working_directory,
+                    mtool_strategy.as_str(),
+                    launch_arguments,
+                    edit.external_player
+                        .as_ref()
+                        .map(serde_json::to_string)
+                        .transpose()
+                        .map_err(|e| Error::Validation(e.to_string()))?
+                ],
             )?;
         }
-        transaction.execute(
-            "UPDATE games SET play_status=?2 WHERE id=?1",
-            params![edit.id, edit.play_status.as_str()],
-        )?;
+        if edit.play_status != existing.play_status {
+            transaction.execute(
+                "UPDATE games SET play_status=?2 WHERE id=?1",
+                params![edit.id, edit.play_status.as_str()],
+            )?;
+        }
         if let Some(tags) = &edit.tags {
             Self::replace_game_tags(&transaction, &edit.id, tags)?;
         }
         // Replace metadata only; never delete or mutate anything in a game directory.
-        transaction.execute("DELETE FROM aliases WHERE game_id=?1", [&edit.id])?;
-        for alias in &edit.aliases {
-            let alias = alias.trim();
-            if alias.is_empty() {
-                continue;
-            }
-            transaction.execute("INSERT OR IGNORE INTO aliases(id,game_id,alias,normalized_alias,source) VALUES(?1,?2,?3,?4,'manual')",
+        if edit.aliases != existing.aliases {
+            transaction.execute("DELETE FROM aliases WHERE game_id=?1", [&edit.id])?;
+            for alias in &edit.aliases {
+                let alias = alias.trim();
+                if alias.is_empty() {
+                    continue;
+                }
+                transaction.execute("INSERT OR IGNORE INTO aliases(id,game_id,alias,normalized_alias,source) VALUES(?1,?2,?3,?4,'manual')",
                 params![Uuid::new_v4().to_string(), edit.id, alias, normalize_alias(alias)])?;
+            }
         }
-        transaction.execute("DELETE FROM save_paths WHERE game_id=?1", [&edit.id])?;
-        for path in &edit.save_paths {
-            let path = path.trim();
-            if path.is_empty() {
-                continue;
+        if edit.save_paths != existing.save_paths {
+            transaction.execute("DELETE FROM save_paths WHERE game_id=?1", [&edit.id])?;
+            for path in &edit.save_paths {
+                let path = path.trim();
+                if path.is_empty() {
+                    continue;
+                }
+                if path.contains('\0') {
+                    return Err(Error::Validation("存档路径包含无效字符".into()));
+                }
+                transaction.execute(
+                    "INSERT OR IGNORE INTO save_paths(id,game_id,path) VALUES(?1,?2,?3)",
+                    params![Uuid::new_v4().to_string(), edit.id, path],
+                )?;
             }
-            if path.contains('\0') {
-                return Err(Error::Validation("存档路径包含无效字符".into()));
-            }
-            transaction.execute(
-                "INSERT OR IGNORE INTO save_paths(id,game_id,path) VALUES(?1,?2,?3)",
-                params![Uuid::new_v4().to_string(), edit.id, path],
-            )?;
         }
         transaction.commit()?;
         self.game(&edit.id)
@@ -2452,13 +2466,32 @@ mod tests {
         assert!(db.game(&id).unwrap().aliases.is_empty());
         let mut edit = draft(&db.game(&id).unwrap());
         edit.aliases = vec!["my alias".into()];
+        edit.save_paths = vec!["Save".into()];
         let saved = db.edit_game(edit).unwrap();
         assert_eq!(saved.aliases, vec!["my alias"]);
+        let ids = |db: &Database| -> (String, String) {
+            db.connection.query_row(
+                "SELECT a.id, s.id FROM aliases a JOIN save_paths s USING(game_id) WHERE game_id=?1",
+                [&id], |row| Ok((row.get(0)?,row.get(1)?)),
+            ).unwrap()
+        };
+        let original_ids = ids(&db);
+        let baseline = saved.clone();
         let mut edit = draft(&saved);
+        edit.save_paths.clone_from(&saved.save_paths);
         edit.canonical_title = "Game v2".into();
         edit.play_status = crate::domain::PlayStatus::Completed;
         let saved = db.edit_game(edit).unwrap();
         assert_eq!(saved.aliases, vec!["my alias"]);
+        // A second detail opened before the rename must not revert it on a version edit.
+        let mut stale = draft(&baseline);
+        stale.save_paths.clone_from(&baseline.save_paths);
+        stale.current_version = "v2".into();
+        let saved = db.save_detail(stale, Some(baseline)).unwrap();
+        assert_eq!(saved.canonical_title, "Game v2");
+        assert_eq!(saved.current_version, "v2");
+        assert_eq!(saved.play_status, crate::domain::PlayStatus::Completed);
+        assert_eq!(ids(&db), original_ids);
         let mut edit = draft(&saved);
         edit.aliases.clear();
         let saved = db.edit_game(edit).unwrap();

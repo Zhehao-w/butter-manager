@@ -298,6 +298,13 @@ describe('batch import flow', () => {
       '-dx11',
     );
     expect(screen.getByText('含启动参数').getAttribute('title')).toBe('启动参数：-dx11');
+    fireEvent.change(screen.getByRole('textbox', { name: '启动参数' }), {
+      target: { value: '"unfinished' },
+    });
+    fireEvent.click(screen.getByRole('checkbox', { name: '公共 MTool' }));
+    fireEvent.click(screen.getByRole('button', { name: '预览导入与更新（1）' }));
+    await waitFor(() => expect(api.importPlan).toHaveBeenCalledOnce());
+    expect(vi.mocked(api.importPlan).mock.calls[0][1][0].launch_arguments).toBeUndefined();
   });
   it.each([false, true])(
     'requires confirming a remembered recommendation and allows opting out of remembering: %s',
@@ -343,8 +350,8 @@ describe('batch import flow', () => {
 
   it('defaults each new association to remembered and clears it for a new game', async () => {
     const games = [
-      makeGame({ id: 'a', display_title: '第一款游戏' }),
-      makeGame({ id: 'b', display_title: '第二款游戏' }),
+      makeGame({ id: 'a', display_title: '第一款游戏', launch_arguments: '-dx11' }),
+      makeGame({ id: 'b', display_title: '第二款游戏', launch_arguments: '-dx12' }),
     ];
     vi.mocked(api.importMatches).mockResolvedValue({
       [candidate.install_path]: games.map((game) => ({
@@ -363,7 +370,17 @@ describe('batch import flow', () => {
       (screen.getByRole('checkbox', { name: '记住本次关联' }) as HTMLInputElement).checked,
     ).toBe(true);
     fireEvent.click(screen.getByRole('checkbox', { name: '记住本次关联' }));
+    await expandSettings('启动配置');
+    const args = screen.getByRole('textbox', { name: '启动参数' }) as HTMLInputElement;
+    expect(args.value).toBe('-dx11');
+    fireEvent.change(args, { target: { value: '-manual' } });
+    await expandSettings('游戏关联');
     fireEvent.click(screen.getByRole('button', { name: '关联：第二款游戏' }));
+    await expandSettings('启动配置');
+    expect((screen.getByRole('textbox', { name: '启动参数' }) as HTMLInputElement).value).toBe(
+      '-dx12',
+    );
+    await expandSettings('游戏关联');
     expect(
       (screen.getByRole('checkbox', { name: '记住本次关联' }) as HTMLInputElement).checked,
     ).toBe(true);
@@ -1946,18 +1963,6 @@ describe('update engine defaults', () => {
   );
 });
 
-it('keeps incomplete arguments in the direct draft only', async () => {
-  renderNewImport();
-  await expandSettings('启动配置');
-  fireEvent.change(screen.getByRole('textbox', { name: '启动参数' }), {
-    target: { value: '"unfinished' },
-  });
-  fireEvent.click(screen.getByRole('checkbox', { name: '公共 MTool' }));
-  expect(screen.queryByRole('textbox', { name: '启动参数' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '预览导入与更新（1）' }));
-  await waitFor(() => expect(api.importPlan).toHaveBeenCalledOnce());
-  expect(vi.mocked(api.importPlan).mock.calls[0][1][0].launch_arguments).toBeUndefined();
-});
 it('refreshes an inferred version when the executable changes', async () => {
   vi.mocked(api.suggestVersion).mockResolvedValue(['v2.0', 'file_name']);
   vi.mocked(api.selectedLaunchEngine).mockResolvedValue('Unity');

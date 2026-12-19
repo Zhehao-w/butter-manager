@@ -1,0 +1,226 @@
+@media (min-width: 1650px) {
+  .workspace {
+    padding: 36px 44px 6px;
+  }
+}
+@media (max-width: 1150px) {
+  .app-shell::before {
+    background-position: center top;
+  }
+  .library-table {
+    --library-columns: minmax(280px, 1fr) 72px 104px 145px 156px;
+    --library-min-width: 757px;
+  }
+  .workspace {
+    padding: 24px 20px 6px;
+  }
+  .library > .library-toolbar {
+    gap: 6px;
+  }
+  .library > .library-toolbar .search {
+    min-width: 130px;
+  }
+  .library-controls {
+    gap: 6px;
+  }
+  .page-heading .header-actions {
+    gap: 8px;
+  }
+}
+@media (max-width: 900px) {
+  .settings-scroll {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .settings-scroll .settings-library-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .library-table {
+    --library-columns: minmax(280px, 1fr) 72px 100px 135px;
+    --library-min-width: 587px;
+  }
+  .brand {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+  .brand strong {
+    font-size: 15px;
+  }
+  .sidebar {
+    --sidebar-inset: 12px;
+    padding: 24px var(--sidebar-inset) 16px;
+  }
+  .sidebar-nav button,
+  .sidebar-bottom > button {
+    gap: 10px;
+    padding: 12px;
+  }
+  .nav-count {
+    display: none;
+  }
+  .library th:nth-child(5),
+  .library td:nth-child(5) {
+    display: none;
+  }
+  .detail-hero {
+    padding: 18px 22px 16px;
+    background-image:
+      linear-gradient(90deg, #ffffffd9, #ffffffad 60%, #ffffff66), url('../assets/detail-hero.png');
+  }
+  .detail-hero-info {
+    width: 62%;
+    max-width: none;
+  }
+  .detail-actions {
+    gap: 8px;
+    margin-bottom: 0;
+  }
+  .detail-hero .record-times {
+    font-size: 10px;
+    gap: 6px;
+  }
+  .detail-hero .record-times p {
+    padding: 2px 6px;
+  }
+  .detail-actions > button {
+    padding: 10px 8px;
+    font-size: 11px;
+  }
+  .detail-card-grid {
+    grid-template-columns: 1fr;
+  }
+  .detail-card-grid > .detail-card:nth-child(n) {
+    grid-column: auto;
+    grid-row: auto;
+  }
+}
+@media (max-width: 1050px) {
+  .library-quick-filters {
+    gap: 8px;
+  }
+  .quick-engine-section {
+    padding-left: 8px;
+  }
+  .library-quick-filters .quick-filter-chip {
+    padding-inline: 8px;
+    gap: 4px;
+  }
+}
+@media (max-height: 799px) {
+  .detail-hero {
+    min-height: 0;
+    padding-block: 14px;
+    background-position: right 18%;
+  }
+  .detail-hero-info {
+    min-height: 0;
+  }
+  .detail-hero h1 {
+    font-size: 23px;
+  }
+  .detail-title-line {
+    margin: 4px 0;
+  }
+  .detail-status-row {
+    gap: 5px;
+    margin-top: 2px;
+  }
+  .detail-actions {
+    margin-top: 10px;
+  }
+  .detail-actions > button {
+    min-height: 38px;
+    padding-block: 6px;
+  }
+}
+@media (max-height: 680px) {
+  .detail-hero {
+    padding-block: 12px;
+    background-position: right top;
+    background-size:
+      cover,
+      min(100%, 880px) auto;
+    background-image:
+      linear-gradient(90deg, #fcfaff 26%, #fcfaffb8 52%, transparent 76%),
+      url('../assets/detail-hero.png');
+  }
+  .detail-hero h1 {
+    font-size: 21px;
+  }
+  .detail-hero-summary {
+    flex-flow: row wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 5px 8px;
+  }
+  .detail-title-line {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+  }
+  .detail-subtitle {
+    margin: 0;
+    font-size: 12px;
+  }
+  .detail-status-row {
+    width: 100%;
+  }
+  .modal-detail > .detail-toolbar .detail-tabs button {
+    min-height: 36px;
+  }
+  .detail-card {
+    padding-block: 12px;
+  }
+  .detail-card .form-grid {
+    row-gap: 8px;
+  }
+}
+@media (max-width: 650px) {
+  .app-shell {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+  .sidebar {
+    padding: 16px 6px;
+  }
+  .brand {
+    margin: 0 0 16px;
+    padding: 0 0 16px;
+    align-items: center;
+  }
+  .brand img {
+    width: 44px;
+    height: 44px;
+    border-radius: 13px;
+  }
+  .brand > div,
+  .sidebar-art {
+    display: none;
+  }
+  .sidebar-version {
+    flex-basis: 100%;
+    margin: 6px 0 0;
+    font-size: 9px;
+    line-height: 12px;
+    text-align: center;
+  }
+  .sidebar-nav button,
+  .sidebar-bottom > button {
+    font-size: 0;
+    justify-content: center;
+    gap: 0;
+    padding: 12px;
+  }
+  .sidebar-bottom > button {
+    flex-wrap: wrap;
+    padding: 10px 4px;
+  }
+  .workspace {
+    padding: 18px 12px 6px;
+  }
+  .page-heading h1,
+  .page-heading h2 {
+    font-size: 25px;
+  }
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+}

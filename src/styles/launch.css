@@ -1,0 +1,39 @@
+.qsp-configuration {
+  margin-top: 12px;
+}
+.qsp-configuration p {
+  margin: 0;
+}
+.folder-error-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  overflow-wrap: anywhere;
+}
+.folder-error-identity .section-icon {
+  flex: none;
+}
+.folder-error-path {
+  padding: 12px 14px;
+  background: #edf5ff;
+  border: 1px solid #dae8ff;
+  border-radius: 12px;
+  margin-block: 16px;
+}
+.folder-error-details {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.folder-error-details p {
+  margin-top: 8px;
+}
+.folder-error-removal-note {
+  margin-top: 20px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.folder-error-actions {
+  margin-top: 24px;
+  flex-wrap: wrap;
+}

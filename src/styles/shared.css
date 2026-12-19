@@ -1,0 +1,74 @@
+.card-title {
+  display: flex;
+  gap: 11px;
+  align-items: center;
+  margin-bottom: 20px;
+}
+.card-title h3 {
+  font-size: 16px;
+  color: #213860;
+}
+.card-title p {
+  color: var(--text-secondary);
+  font-size: 11px;
+  margin-top: 4px;
+}
+.section-icon {
+  width: 33px;
+  height: 33px;
+  border-radius: 9px;
+  color: var(--accent);
+  background: #edf5ff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.settings-card {
+  margin-top: 0;
+}
+.reset-library {
+  border-top: 1px solid #e8dce0;
+  background: #fff;
+  padding: 20px;
+}
+.reset-library h3 {
+  color: #a3454a;
+}
+.about-card {
+  display: block;
+  margin-top: 20px;
+}
+.settings-about-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.settings-build-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  max-width: 100%;
+}
+.settings-build-info small {
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.about-card p {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-top: 8px;
+}
+.page-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  color: var(--accent);
+  background: #dcecff;
+  flex: none;
+}

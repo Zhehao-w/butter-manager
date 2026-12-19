@@ -1,0 +1,71 @@
+@keyframes content-enter {
+  from {
+    opacity: 0.65;
+  }
+}
+@keyframes toast-enter {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .toast,
+  .detail-feedback:not(:empty) {
+    animation: toast-enter var(--motion-normal) var(--motion-ease);
+  }
+  .library-main > .library,
+  .batch-import:not([hidden]),
+  .scan-page:not([hidden]),
+  .settings-card:not([hidden]),
+  .modal-detail [data-detail-tab]:not([hidden]),
+  .import-settings-panel:not([hidden]) {
+    animation: content-enter var(--motion-fast) ease-out;
+  }
+  @media (hover: hover) {
+    .game-card {
+      transition:
+        background-color var(--motion-fast),
+        border-color var(--motion-fast),
+        translate var(--motion-normal) var(--motion-ease),
+        box-shadow var(--motion-normal) ease;
+    }
+    .game-card:hover {
+      translate: 0 -2px;
+      box-shadow: 0 6px 16px #407ccc1a;
+    }
+  }
+  @supports (interpolate-size: allow-keywords) {
+    details:is(
+        .advanced-launch,
+        .analysis,
+        .import-launch-update,
+        .bat-result,
+        .settings-maintenance
+      )::details-content,
+    .import-disclosure-content {
+      interpolate-size: allow-keywords;
+      overflow: clip;
+      height: 0;
+      transition:
+        height var(--motion-expand) var(--motion-ease),
+        content-visibility var(--motion-expand) allow-discrete,
+        display var(--motion-expand) allow-discrete;
+    }
+    details:is(
+        .advanced-launch,
+        .analysis,
+        .import-launch-update,
+        .bat-result,
+        .settings-maintenance
+      )[open]::details-content,
+    .import-disclosure-content:not([hidden]) {
+      height: auto;
+    }
+    @starting-style {
+      .import-disclosure-content:not([hidden]) {
+        height: 0;
+      }
+    }
+  }
+}

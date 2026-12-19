@@ -447,3 +447,13 @@ export function Modal({
     </dialog>
   );
 }
+
+export function Warnings({ warnings }: { warnings: string[] }) {
+  return warnings.length ? (
+    <ul className="warnings">
+      {warnings.map((warning, index) => (
+        <li key={index}>{warning}</li>
+      ))}
+    </ul>
+  ) : null;
+}

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { mergeDetailDraft, mergeScanGame } from './gameSync';
+import { mergeLibrary, mergeDetailDraft, mergeScanGame } from './gameSync';
 import { makeGame } from './testing/fixtures';
 
 describe('scan and detail reconciliation', () => {
@@ -57,4 +57,22 @@ describe('scan and detail reconciliation', () => {
     expect(mergeScanGame(relocated, before, detected)).toBe(relocated);
     expect(mergeScanGame(before, undefined, detected)).toBe(before);
   });
+});
+
+it('merges an imported EXE without restoring removed games or overwriting a later edit', () => {
+  const old = makeGame();
+  const removed = makeGame({ id: 'removed' });
+  const added = makeGame({ id: 'added' });
+  const current = { ...old, display_title: 'New name', favorite: true };
+  const incoming = { ...old, main_executable: 'new.exe' };
+  expect(
+    mergeLibrary(
+      [current, added],
+      new Map([
+        [old.id, old],
+        [removed.id, removed],
+      ]),
+      [incoming, removed],
+    ),
+  ).toEqual([{ ...current, main_executable: 'new.exe' }, added]);
 });

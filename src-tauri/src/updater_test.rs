@@ -2120,3 +2120,45 @@ fn unknown_update_engine_inherits_unless_explicit_and_rollback_keeps_the_origina
         );
     }
 }
+
+#[test]
+fn rollback_accepts_only_scan_corrections_and_checks_old_files_before_retrieval() {
+    for engine in ["Unity", "RPG Developer Bakin"] {
+        let f = manual_launch_fixture(true);
+        let op = f.plan_with(true, true, |s| {
+            s.executable = "replacement/Game.exe".into();
+            s.mtool = true;
+            s.engine = "Unknown".into();
+            s.engine_override = true;
+        });
+        f.apply(&op).unwrap();
+        let mut scan = scanner::analyze_directory(&f.old()).unwrap();
+        scan.registered_id = Some(f.id.clone());
+        scan.status = "ready".into();
+        scan.engine = engine.into();
+        let changed = f.db.lock().unwrap().sync_mtool_defaults(&[scan]).unwrap();
+        assert_eq!(changed[0].engine, engine);
+        let latest = f.db.lock().unwrap().latest_update_operations().unwrap();
+        assert!(f.store.history_views(&latest)[0].items[0]
+            .rollback_blocker
+            .is_none());
+        let mut manual = latest[&f.id].config.clone();
+        manual.launch_arguments = "-another".into();
+        let plan = f.store.get(&op).unwrap();
+        let expected = super::updater::configuration(&plan.items[0]).unwrap();
+        assert!(!expected.allows_rollback_from(&manual));
+        f.rollback(&op).unwrap();
+    }
+    let f = Fixture::new();
+    fs::remove_file(f.old().join("游戏.html")).unwrap();
+    let op = f.plan(true, true);
+    f.apply(&op).unwrap();
+    let latest = f.db.lock().unwrap().latest_update_operations().unwrap();
+    let blocker = f.store.history_views(&latest)[0].items[0]
+        .rollback_blocker
+        .unwrap();
+    assert!(blocker.contains("旧版启动文件"));
+    assert!(f.rollback(&op).unwrap_err().to_string().contains(blocker));
+    assert!(!f.store.has_pending_files());
+    assert_eq!(fs::read(f.old().join("游戏.html")).unwrap(), b"new game");
+}

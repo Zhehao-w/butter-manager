@@ -1,9 +1,14 @@
 import { suggestedMtoolStrategy } from './scan';
-import { qspConfig, suggestedPlayer } from './qsp';
+import { qspConfig, qspLaunch, suggestedPlayer } from './qsp';
 import { launchArgumentsError, supportsLaunchArguments } from './launchArguments';
 import type { Game, ImportSelection, ScanCandidate } from './types';
 
-export type ImportDraft = ImportSelection & { versionManual?: boolean; versionRequest?: symbol };
+export type ImportDraft = ImportSelection & {
+  versionManual?: boolean;
+  versionRequest?: symbol;
+  strategyManual?: boolean;
+  beforeQsp?: Pick<ImportSelection, 'executable' | 'mtool'>;
+};
 export const versionFile = (choice: ImportSelection) =>
   choice.external_player ? choice.external_player.game_file : choice.executable || null;
 
@@ -37,6 +42,21 @@ export const inheritedLaunch = {
   mtool_loader: undefined,
 } satisfies Partial<ImportSelection>;
 
+export function importQsp(
+  draft: ImportDraft,
+  candidate?: ScanCandidate,
+  file?: string,
+): Partial<ImportDraft> {
+  const { player, config } = qspLaunch(candidate, file, draft.executable);
+  return {
+    beforeQsp: { executable: draft.executable, mtool: draft.mtool },
+    engine: 'QSP',
+    executable: player ?? '',
+    external_player: config,
+    mtool: false,
+  };
+}
+
 export function associate(
   draft: ImportDraft,
   id: string | null,
@@ -49,6 +69,9 @@ export function associate(
     (candidate
       ? candidate.engine === 'Unknown' && draft.executable === suggestedPlayer(candidate)
       : draft.engine === 'Unknown');
+  const keepStrategy =
+    draft.strategyManual ||
+    (draft.mtool_strategy === 'BAKIN' && draft.engine === 'RPG Developer Bakin');
   return {
     ...draft,
     ...inheritedLaunch,
@@ -58,7 +81,11 @@ export function associate(
     saves_confirmed: false,
     preserve_saves: true,
     engine: inheritEngine ? (installed?.engine ?? 'Unknown') : draft.engine,
-    mtool_strategy: id ? undefined : suggestedMtoolStrategy(candidate),
+    mtool_strategy: keepStrategy
+      ? draft.mtool_strategy
+      : id
+        ? undefined
+        : suggestedMtoolStrategy(candidate),
   };
 }
 
@@ -76,7 +103,13 @@ export function importLaunch(draft: ImportSelection, installed?: Game) {
 }
 
 export function prepareSelection(draft: ImportDraft, installed?: Game) {
-  const { versionManual: _, versionRequest, ...selection } = draft;
+  const {
+    versionManual: _,
+    versionRequest,
+    beforeQsp: _qsp,
+    strategyManual: _manual,
+    ...selection
+  } = draft;
   const error = launchArgumentsError(importLaunch(draft, installed).launchArguments);
   const direct = supportsLaunchArguments(draft);
   if (!direct && error) delete selection.launch_arguments;

@@ -362,12 +362,6 @@ button.library-play-button:active:not(:disabled) {
 .library button.play-status:hover:not(:disabled) {
   box-shadow: inset 0 0 0 1px currentColor;
 }
-.detail-actions > button:not(.primary, .save-editor-entry, :hover) {
-  background: #ffffffdc;
-  border-color: #dce8fa;
-  color: #385477;
-  box-shadow: none;
-}
 @media (prefers-reduced-motion: no-preference) {
   .quick-menu:popover-open {
     animation: menu-enter var(--motion-fast) ease-out;
@@ -375,9 +369,6 @@ button.library-play-button:active:not(:disabled) {
   .library button.play-status,
   .quick-filter-chip {
     transition-duration: 150ms;
-  }
-  .save-editor-field {
-    transition: background-color 180ms ease;
   }
 }
 @keyframes menu-enter {

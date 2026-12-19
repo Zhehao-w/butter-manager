@@ -282,7 +282,7 @@ export function ImportPage({
   visible: boolean;
   locked: boolean;
   onActive: (active: boolean) => void;
-  onUpdated: () => void;
+  onUpdated: (ids: string[]) => void | Promise<void>;
   onError: (message: string) => void;
   onOpenGame: (id: string) => void;
   recoveryIssues?: ImportRecoveryIssue[];
@@ -301,6 +301,7 @@ export function ImportPage({
   const [recycling, setRecycling] = useState(false);
   const [duplicateSource, setDuplicateSource] = useState<string | null>(null);
   const [matching, setMatching] = useState(false);
+  const planRevision = useRef(0);
   const [plans, setPlans] = useState<ImportPlan[]>([]);
   const pendingPlans = useMemo(
     () => plans.filter((p) => !['completed', 'withdrawn'].includes(p.status)),
@@ -328,7 +329,6 @@ export function ImportPage({
   const [rollbackIndex, setRollbackIndex] = useState(0);
   const [linkSource, setLinkSource] = useState<string | null>(null);
   const [linkSearch, setLinkSearch] = useState('');
-  const [initialized, setInitialized] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
   const scrollPositions = useRef<Record<string, number>>({});
   const lastSearch = useRef(search);
@@ -434,7 +434,11 @@ export function ImportPage({
           .catch((e) => callbacks.current.onError(String(e)))
           .finally(() => setMatching(false));
       } else {
+        planRevision.current++;
         setRefreshingPlans(true);
+        const refresh = ['import_apply', 'import_withdraw', 'import_rollback'].includes(result.kind)
+          ? callbacks.current.onUpdated(result.registered_ids)
+          : undefined;
         void api
           .importPlans()
           .then((values) => {
@@ -483,9 +487,10 @@ export function ImportPage({
             }
           })
           .catch((e) => callbacks.current.onError(String(e)))
-          .finally(() => setRefreshingPlans(false));
-        if (['import_apply', 'import_withdraw', 'import_rollback'].includes(result.kind))
-          callbacks.current.onUpdated();
+          .finally(async () => {
+            await refresh;
+            setRefreshingPlans(false);
+          });
       }
       if (result.error) callbacks.current.onError(result.error);
       else if (result.status === 'completed')
@@ -508,14 +513,14 @@ export function ImportPage({
     onActive(busy || picking || recycling || refreshingPlans);
   }, [busy, picking, recycling, refreshingPlans, onActive]);
   useEffect(() => {
-    if (!visible || initialized) return;
+    if (!visible || busy || refreshingPlans) return;
+    const revision = planRevision.current;
     let stale = false;
     void api
       .importPlans()
       .then((values) => {
-        if (stale) return;
+        if (stale || revision !== planRevision.current) return;
         setPlans(values);
-        setInitialized(true);
       })
       .catch((e) => {
         if (!stale) callbacks.current.onError(String(e));
@@ -523,7 +528,7 @@ export function ImportPage({
     return () => {
       stale = true;
     };
-  }, [visible, initialized]);
+  }, [visible]);
   async function action(fn: () => Promise<void>) {
     setStarting(true);
     setNotice('');
@@ -689,6 +694,7 @@ export function ImportPage({
     setSelected(
       (current) => new Set([...current, ...selections.map((selection) => selection.source)]),
     );
+    planRevision.current++;
     setPlans((current) => current.filter((p) => p.id !== reviewed.id));
     setReviewingPlan(false);
     setPlanId(null);

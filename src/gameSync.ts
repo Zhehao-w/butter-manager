@@ -50,3 +50,26 @@ export function mergeScanGame(current: Game, before: Game | undefined, incoming:
     play_status: current.play_status,
   };
 }
+
+// A full refresh can finish after a local save. Preserve later edits and avoid
+// resurrecting records removed while the request was in flight.
+export function mergeLibrary(current: Game[], before: ReadonlyMap<string, Game>, incoming: Game[]) {
+  const live = new Map(current.map((game) => [game.id, game]));
+  const result: Game[] = [];
+  for (const game of incoming) {
+    const old = before.get(game.id);
+    const now = live.get(game.id);
+    live.delete(game.id);
+    if (!old) result.push(now ?? game);
+    else if (now)
+      result.push(
+        now === old
+          ? game
+          : now.install_path !== old.install_path
+            ? now
+            : mergeUnedited(now, old, game),
+      );
+  }
+  for (const game of live.values()) if (!before.has(game.id)) result.push(game);
+  return result;
+}

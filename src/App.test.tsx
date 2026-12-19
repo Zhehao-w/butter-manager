@@ -4308,3 +4308,77 @@ describe('library sorting', () => {
     },
   );
 });
+
+it('refreshes the affected path after a rollback replaces a missing launch file', async () => {
+  vi.mocked(api.games)
+    .mockResolvedValueOnce([game])
+    .mockResolvedValue([{ ...game, display_title: 'Recovered', main_executable: 'new.exe' }]);
+  vi.mocked(api.startLibraryCheck).mockResolvedValueOnce('paths').mockResolvedValue('recheck');
+  vi.mocked(api.job).mockImplementation(async (id) =>
+    id === 'rollback'
+      ? makeJob({ id, kind: 'import_rollback', registered_ids: [game.id] })
+      : makeJob({
+          id,
+          kind: 'paths',
+          path_checks: [
+            {
+              id: game.id,
+              install_path: game.install_path,
+              state: id === 'paths' ? 'missing_launch' : 'available',
+              message: 'original',
+            },
+          ],
+        }),
+  );
+  vi.mocked(api.importPlans).mockResolvedValue([
+    {
+      id: 'plan',
+      status: 'completed',
+      root: config.game_root,
+      items: [
+        {
+          state: 'completed',
+          registered_id: game.id,
+          bytes: 1,
+          files: 1,
+          target: game.install_path,
+          blockers: [],
+          cross_volume: false,
+          error: null,
+          selection: {
+            existing_id: game.id,
+            title: 'Updated',
+            target_name: 'Updated',
+            source: 'D:/Incoming',
+            engine: 'Unity',
+            executable: 'old.exe',
+            version: game.current_version,
+            mtool: false,
+          },
+          update: {
+            old_version: 'v1',
+            required_bytes: 0,
+            quarantine: '',
+            saves: [],
+            rollback_available: true,
+          },
+        },
+      ],
+    },
+  ]);
+  vi.mocked(api.rollbackVersion).mockResolvedValue('rollback');
+  render(<App />);
+  await screen.findByText('启动文件缺失');
+  fireEvent.click(
+    within(screen.getByRole('navigation', { name: '主导航' })).getByRole('button', {
+      name: /导入/,
+    }),
+  );
+  fireEvent.click(await screen.findByRole('tab', { name: '导入记录 (1)' }));
+  for (const name of ['详情', '回退旧版本', '确认回退'])
+    fireEvent.click(await screen.findByRole('button', { name }));
+  await waitFor(() => expect(api.startLibraryCheck).toHaveBeenLastCalledWith([game.id]));
+  goLibrary();
+  await waitForEnabledButton('启动 Recovered');
+  expect(screen.queryByText('启动文件缺失')).toBeNull();
+});

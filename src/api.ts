@@ -139,7 +139,7 @@ export const api = {
       mtoolStrategy,
       engine,
     }),
-  startLibraryCheck: () => invoke<string>('start_library_check'),
+  startLibraryCheck: (ids?: string[]) => invoke<string>('start_library_check', { ids }),
   startDuplicateCheck: () => invoke<string>('start_duplicate_check'),
   duplicateResults: (jobId: string) => invoke<DuplicatePair[]>('duplicate_results', { jobId }),
   duplicateGameReferences: (ids: string[]) =>

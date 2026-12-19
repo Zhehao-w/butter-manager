@@ -775,9 +775,15 @@ async fn preview_mtool_launch(
     .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-fn start_library_check(state: State<'_, AppState>) -> CommandResult<String> {
+fn start_library_check(
+    state: State<'_, AppState>,
+    ids: Option<Vec<String>>,
+) -> CommandResult<String> {
     let _gate = state.activity.lock().map_err(|_| "操作锁不可用")?;
-    let games = with_db(&state, |db| db.games())?;
+    let games = with_db(&state, |db| match ids {
+        Some(ids) => db.games_by_ids(&ids),
+        None => db.games(),
+    })?;
     let job = state
         .tasks
         .begin("paths", String::new())

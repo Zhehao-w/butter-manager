@@ -1,3 +1,4 @@
+import { useExitMotion } from './motion';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { api } from './api';
@@ -54,6 +55,7 @@ export function SaveEditor({
   onClose: () => void;
   onDetectedLocations?: (paths: string[]) => void;
 }) {
+  const exit = useExitMotion<HTMLDialogElement>(onClose);
   const [catalog, setCatalog] = useState<SaveCatalog>({
     slots: [],
     warnings: [],
@@ -458,7 +460,8 @@ export function SaveEditor({
         title={`编辑存档 · ${game.display_title}`}
         className="save-editor"
         variant="detail"
-        onClose={() => guarded(onClose)}
+        dialogRef={exit.ref}
+        onClose={() => guarded(exit.dismiss)}
         footer={
           <>
             <p className="muted save-editor-hint">

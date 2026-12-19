@@ -359,6 +359,7 @@ export function Modal({
   onClose,
   children,
   variant,
+  dialogRef,
   showClose = true,
   closeIconOnly = false,
   footer,
@@ -367,6 +368,7 @@ export function Modal({
   className = '',
 }: {
   variant?: 'detail' | 'confirm' | 'filters' | 'record';
+  dialogRef?: React.RefObject<HTMLDialogElement | null>;
   showClose?: boolean;
   closeIconOnly?: boolean;
   footer?: ReactNode;
@@ -377,7 +379,8 @@ export function Modal({
   onClose: () => void;
   children: ReactNode;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
+  const localRef = useRef<HTMLDialogElement>(null);
+  const ref = dialogRef ?? localRef;
   useLayoutEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();

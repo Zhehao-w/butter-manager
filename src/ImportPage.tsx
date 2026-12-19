@@ -111,7 +111,7 @@ function ImportDisclosure({
         {title === '展开设置' && open ? '收起设置' : title}
         {attention && <span className="import-attention-dot" aria-hidden="true" />}
       </button>
-      <div id={contentId} hidden={!open} className="import-disclosure-content">
+      <div id={contentId} hidden={!open} inert={!open} className="import-disclosure-content">
         {children}
       </div>
     </div>

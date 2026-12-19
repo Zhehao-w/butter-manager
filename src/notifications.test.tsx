@@ -91,3 +91,22 @@ it('does not postpone expiry when unrelated renders occur', () => {
   act(() => vi.advanceTimersByTime(1000));
   expect(dismiss).toHaveBeenCalledExactlyOnceWith(1);
 });
+
+it('cancels an outgoing toast when a newer message replaces it', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: true }));
+  render(<Fixture />);
+  fireEvent.click(screen.getByText('成功'));
+  const toast = screen.getByRole('status');
+  let resolve!: () => void;
+  const promise = new Promise<void>((finish) => {
+    resolve = finish;
+  });
+  const cancel = vi.fn();
+  toast.animate = vi.fn(() => ({ finished: promise, cancel }) as unknown as Animation);
+  fireEvent.click(screen.getByRole('button', { name: '关闭通知' }));
+  expect(toast.inert).toBe(true);
+  fireEvent.click(screen.getByText('失败'));
+  expect(cancel).toHaveBeenCalledOnce();
+  await act(async () => resolve());
+  expect(screen.getByRole('alert').textContent).toContain('扫描失败');
+});

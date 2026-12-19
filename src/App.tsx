@@ -1,3 +1,4 @@
+import { useSelectionMotion, useExitMotion } from './motion';
 import { supportsLaunchArguments, launchArgumentsError } from './launchArguments';
 import { LaunchArgumentsField } from './LaunchArgumentsField';
 import { createElement, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -348,6 +349,14 @@ export default function App() {
   ]);
   const [expandedCandidates, setExpandedCandidates] = useState<Set<string>>(new Set());
   const [previewOpen, setPreviewOpen] = useState(false);
+  const page = settingsOpen
+    ? settingsSection
+    : previewOpen
+      ? 'scan'
+      : importOpen
+        ? 'import'
+        : 'games';
+  const sidebar = useSelectionMotion(page, true);
   const [organizerTab, setOrganizerTab] = useState<'duplicates' | 'scan' | null>(null);
   const scanScroll = useRef<HTMLDivElement>(null);
   const settingsGuard = useRef<((go: () => void) => void) | null>(null);
@@ -1091,7 +1100,7 @@ export default function App() {
         onError={setError}
         onClose={windowClosing.requestClose}
       />
-      <aside className="sidebar">
+      <aside className="sidebar" ref={sidebar}>
         <div className="brand">
           <img src={appIcon} alt="" />
           <div>
@@ -2962,6 +2971,8 @@ function GameDetail({
   ] as const;
   type DetailTab = (typeof detailTabs)[number][0];
   const [detailTab, setDetailTab] = useState<DetailTab>('basic');
+  const tabList = useSelectionMotion(detailTab);
+  const exit = useExitMotion<HTMLDialogElement>(onClose);
   const detailForm = useRef<HTMLFormElement>(null);
   const tabScroll = useRef<Partial<Record<DetailTab, number>>>({});
   useLayoutEffect(() => {
@@ -3210,7 +3221,7 @@ function GameDetail({
   const close = () => {
     if (busy || pendingStatus.current) return;
     if (dirty) setConfirmClose(true);
-    else onClose();
+    else exit.dismiss();
   };
   function field<K extends keyof GameEdit>(key: K, value: GameEdit[K]) {
     setDraft((current) => ({ ...current, [key]: value }));
@@ -3305,6 +3316,7 @@ function GameDetail({
       title={game.display_title}
       onClose={close}
       variant="detail"
+      dialogRef={exit.ref}
       footer={
         <div className="detail-status-footer">
           <button
@@ -3428,7 +3440,7 @@ function GameDetail({
             </div>
           </div>
           <div className="detail-toolbar">
-            <div className="detail-tabs" role="tablist" aria-label="游戏详情分类">
+            <div ref={tabList} className="detail-tabs" role="tablist" aria-label="游戏详情分类">
               {detailTabs.map(([key, label, icon], index) => (
                 <button
                   type="button"

@@ -1,3 +1,4 @@
+import { useExitMotion } from './motion';
 import { engineLabel, supportedEngines } from './engines';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { launchLabel } from './qsp';
@@ -311,6 +312,7 @@ export function LibraryFilters({
   onChange: (value: GameFilters) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const exit = useExitMotion<HTMLDialogElement>(() => setOpen(false));
   const [draft, setDraft] = useState<GameFilters>(emptyFilters);
   useEffect(() => {
     setDraft((current) => {
@@ -370,15 +372,16 @@ export function LibraryFilters({
         <Modal
           title="筛选游戏"
           variant="filters"
+          dialogRef={exit.ref}
           closeIconOnly
-          onClose={() => setOpen(false)}
+          onClose={exit.dismiss}
           footer={
             <div className="filter-actions">
               <button type="button" onClick={() => setDraft(emptyFilters())}>
                 清空筛选
               </button>
               <div className="filter-actions-end">
-                <button type="button" onClick={() => setOpen(false)}>
+                <button type="button" onClick={exit.dismiss}>
                   取消
                 </button>
                 <button
@@ -386,7 +389,7 @@ export function LibraryFilters({
                   className="primary"
                   onClick={() => {
                     onChange(draft);
-                    setOpen(false);
+                    exit.dismiss();
                   }}
                 >
                   完成

@@ -1,3 +1,4 @@
+import { useExitMotion } from './motion';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from './ui';
 
@@ -51,13 +52,15 @@ export function NotificationToast({
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const paused = hovered || focused;
+  const exit = useExitMotion<HTMLDivElement>(() => onDismiss(notice.id));
   useEffect(() => {
     if (paused) return;
-    const timer = setTimeout(() => onDismiss(notice.id), notice.kind === 'error' ? 6000 : 3000);
+    const timer = setTimeout(exit.dismiss, notice.kind === 'error' ? 6000 : 3000);
     return () => clearTimeout(timer);
   }, [notice.id, notice.kind, paused, onDismiss]);
   return (
     <div
+      ref={exit.ref}
       className={`toast ${notice.kind === 'error' ? 'toast-error' : ''}`}
       role={notice.kind === 'error' ? 'alert' : 'status'}
       onMouseEnter={() => setHovered(true)}
@@ -73,7 +76,7 @@ export function NotificationToast({
         <Icon name={notice.kind === 'error' ? 'info' : 'check'} />
       )}
       <span className="toast-message">{notice.message}</span>
-      <button aria-label="关闭通知" onClick={() => onDismiss(notice.id)}>
+      <button aria-label="关闭通知" onClick={exit.dismiss}>
         <Icon name="close" size={16} />
       </button>
     </div>

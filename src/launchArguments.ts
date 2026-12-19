@@ -1,3 +1,12 @@
+import { launchFileKind } from './library';
+import type { GameEdit, ImportSelection } from './types';
+
+export function supportsLaunchArguments(value: GameEdit | ImportSelection) {
+  return 'executable' in value
+    ? !value.mtool && !value.external_player && launchFileKind(value.executable) === 'exe'
+    : value.launch_type === 'DIRECT' && launchFileKind(value.main_executable) === 'exe';
+}
+
 // Windows-style argument quoting; this field never contains a shell command or EXE path.
 export function parseLaunchArguments(value: string): string[] {
   if (/[\x00-\x08\x0a-\x1f\x7f-\x9f]/.test(value)) {

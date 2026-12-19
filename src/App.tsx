@@ -1,3 +1,5 @@
+import { useSelectionMotion, useExitMotion } from './motion';
+import { supportsLaunchArguments, launchArgumentsError } from './launchArguments';
 import { LaunchArgumentsField } from './LaunchArgumentsField';
 import { createElement, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentPropsWithoutRef, CSSProperties, RefObject } from 'react';
@@ -6,10 +8,11 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { version as appVersion } from '../package.json';
 import { useStableVirtualizer } from './useStableVirtualizer';
 import { api } from './api';
-import { mergeDetailDraft, mergeScanGame } from './gameSync';
+import { launchConfiguration, sameLaunch, mergeDetailDraft, mergeScanGame } from './gameSync';
 import { useLibraryReorder } from './useLibraryReorder';
 import {
   useDelayedBusy,
+  useSaveFeedback,
   useNotifications,
   NotificationToast,
   SaveSuccessMark,
@@ -346,6 +349,14 @@ export default function App() {
   ]);
   const [expandedCandidates, setExpandedCandidates] = useState<Set<string>>(new Set());
   const [previewOpen, setPreviewOpen] = useState(false);
+  const page = settingsOpen
+    ? settingsSection
+    : previewOpen
+      ? 'scan'
+      : importOpen
+        ? 'import'
+        : 'games';
+  const sidebar = useSelectionMotion(page, true);
   const [organizerTab, setOrganizerTab] = useState<'duplicates' | 'scan' | null>(null);
   const scanScroll = useRef<HTMLDivElement>(null);
   const settingsGuard = useRef<((go: () => void) => void) | null>(null);
@@ -1089,7 +1100,7 @@ export default function App() {
         onError={setError}
         onClose={windowClosing.requestClose}
       />
-      <aside className="sidebar">
+      <aside className="sidebar" ref={sidebar}>
         <div className="brand">
           <img src={appIcon} alt="" />
           <div>
@@ -2960,6 +2971,8 @@ function GameDetail({
   ] as const;
   type DetailTab = (typeof detailTabs)[number][0];
   const [detailTab, setDetailTab] = useState<DetailTab>('basic');
+  const tabList = useSelectionMotion(detailTab);
+  const exit = useExitMotion<HTMLDialogElement>(onClose);
   const detailForm = useRef<HTMLFormElement>(null);
   const tabScroll = useRef<Partial<Record<DetailTab, number>>>({});
   useLayoutEffect(() => {
@@ -3107,53 +3120,20 @@ function GameDetail({
   const [folderError, setFolderError] = useState<string | null>(null);
   const busy = requestBusy || maintenanceBusy;
   const { notice: detailNotice, setToast: setMessage, setSaved } = useNotifications();
-  const saveFeedbackTimer = useRef<number | null>(null);
-  const saveFeedbackOwner = useRef(0);
-  useEffect(
-    () => () => {
-      if (saveFeedbackTimer.current !== null) window.clearTimeout(saveFeedbackTimer.current);
-      saveFeedbackTimer.current = null;
-      saveFeedbackOwner.current += 1;
-    },
-    [],
-  );
-  function beginSaveFeedback(progress: string) {
-    if (saveFeedbackTimer.current !== null) window.clearTimeout(saveFeedbackTimer.current);
-    const owner = ++saveFeedbackOwner.current;
-    const timer = window.setTimeout(() => {
-      if (owner !== saveFeedbackOwner.current) return;
-      saveFeedbackTimer.current = null;
-      setMessage(progress);
-    }, 300);
-    saveFeedbackTimer.current = timer;
-    return (result?: string, saved = false) => {
-      if (owner !== saveFeedbackOwner.current) return;
-      window.clearTimeout(timer);
-      saveFeedbackTimer.current = null;
-      if (result) {
-        if (saved) setSaved(result);
-        else setMessage(result);
-      }
-    };
-  }
+  const beginSaveFeedback = useSaveFeedback(setMessage, setSaved);
   const [confirmClose, setConfirmClose] = useState(false);
   const edit = {
     ...draft,
+    launch_arguments:
+      !supportsLaunchArguments(draft) && launchArgumentsError(draft.launch_arguments)
+        ? game.launch_arguments
+        : draft.launch_arguments,
     play_status: game.play_status,
     tags: appendTag(draft.tags ?? [], tagInput, libraryTags),
     aliases: lines(aliases),
     save_paths: lines(saves),
   };
-  const configuration = {
-    mtool_strategy: draft.mtool_strategy ?? game.mtool_strategy ?? 'INJECT',
-    launch_arguments: draft.launch_arguments,
-    main_executable: draft.main_executable,
-    working_directory: draft.working_directory,
-    launch_type: draft.launch_type,
-    external_player: draft.external_player ?? null,
-    mtool_target_exe: draft.mtool_target_exe,
-    mtool_loader: draft.mtool_loader,
-  } satisfies LaunchConfiguration;
+  const configuration = launchConfiguration(edit);
   const analysisBaseline = useRef<{
     launch: LaunchConfiguration;
     engine: string;
@@ -3222,9 +3202,7 @@ function GameDetail({
       setMessage('分析完成，可在「存档位置」查看匹配依据并选择位置。');
     }
   }, [analysis]);
-  const launchChanged = (Object.keys(configuration) as (keyof typeof configuration)[]).some(
-    (key) => JSON.stringify(configuration[key] ?? null) !== JSON.stringify(game[key] ?? null),
-  );
+  const launchChanged = !sameLaunch(edit, game);
   // A check of the saved launch file must not block a newly selected file.
   // The backend validates the current paths again before executing anything.
   const launchCheck =
@@ -3243,7 +3221,7 @@ function GameDetail({
   const close = () => {
     if (busy || pendingStatus.current) return;
     if (dirty) setConfirmClose(true);
-    else onClose();
+    else exit.dismiss();
   };
   function field<K extends keyof GameEdit>(key: K, value: GameEdit[K]) {
     setDraft((current) => ({ ...current, [key]: value }));
@@ -3273,7 +3251,11 @@ function GameDetail({
     const statusWrite = pendingStatus.current;
     return run(async () => {
       const status = await statusWrite;
-      const saved = await api.saveGame({ ...edit, ...(status ? { play_status: status } : {}) });
+      const saved = await api.saveGame({
+        ...edit,
+        baseline: game,
+        ...(status ? { play_status: status } : {}),
+      });
       setDraft({ ...saved });
       setTagInput('');
       setAliases(saved.aliases.join('\n'));
@@ -3334,6 +3316,7 @@ function GameDetail({
       title={game.display_title}
       onClose={close}
       variant="detail"
+      dialogRef={exit.ref}
       footer={
         <div className="detail-status-footer">
           <button
@@ -3457,7 +3440,7 @@ function GameDetail({
             </div>
           </div>
           <div className="detail-toolbar">
-            <div className="detail-tabs" role="tablist" aria-label="游戏详情分类">
+            <div ref={tabList} className="detail-tabs" role="tablist" aria-label="游戏详情分类">
               {detailTabs.map(([key, label, icon], index) => (
                 <button
                   type="button"
@@ -3548,7 +3531,6 @@ function GameDetail({
         <fieldset disabled={busy || launching || confirmClose}>
           <div className="detail-card-grid">
             <section className="panel detail-card" {...panelProps('basic')}>
-              <CardTitle icon="info">基础信息</CardTitle>
               <div className="form-grid detail-basic-fields">
                 <label className="detail-name-field">
                   <span>显示名称</span>
@@ -3632,7 +3614,6 @@ function GameDetail({
               />
             </section>
             <section className="panel detail-card" {...panelProps('launch')}>
-              <CardTitle icon="play">启动配置</CardTitle>
               {!!analysis?.qsp?.game_files.length && draft.launch_type !== 'EXTERNAL_PLAYER' && (
                 <div className="qsp-detection-hint">
                   <span className="muted">目录中发现 .qsp 文件，可选择 QSP 启动。</span>
@@ -3745,14 +3726,13 @@ function GameDetail({
                     </span>
                   </label>
                 )}
-                {draft.launch_type === 'DIRECT' &&
-                  launchFileKind(draft.main_executable) === 'exe' && (
-                    <LaunchArgumentsField
-                      value={draft.launch_arguments}
-                      onChange={(value) => field('launch_arguments', value)}
-                      disabled={busy}
-                    />
-                  )}
+                {supportsLaunchArguments(draft) && (
+                  <LaunchArgumentsField
+                    value={draft.launch_arguments}
+                    onChange={(value) => field('launch_arguments', value)}
+                    disabled={busy}
+                  />
+                )}
                 {draft.launch_type === 'MTOOL' && (
                   <MToolConfiguration
                     id={game.id}
@@ -3875,7 +3855,6 @@ function GameDetail({
               </div>
             </section>
             <section className="panel detail-card" {...panelProps('aliases')}>
-              <CardTitle icon="tag">别名管理</CardTitle>
               <div className="form-grid">
                 <label className="full">
                   别名（每行一个）
@@ -3890,7 +3869,6 @@ function GameDetail({
               </div>
             </section>
             <section className="panel detail-card" {...panelProps('saves')}>
-              <CardTitle icon="save">存档位置</CardTitle>
               <div className="form-grid">
                 <label className="full">
                   存档位置（每行一个）

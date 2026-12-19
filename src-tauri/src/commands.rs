@@ -1284,8 +1284,14 @@ fn with_game_edit<T>(
     with_db(state, write)
 }
 #[tauri::command]
-fn save_game(state: State<'_, AppState>, edit: GameEdit) -> CommandResult<Game> {
-    with_game_edit(&state, &edit.id.clone(), |db| db.edit_game(edit))
+fn save_game(
+    state: State<'_, AppState>,
+    edit: GameEdit,
+    baseline: Option<Game>,
+) -> CommandResult<Game> {
+    with_game_edit(&state, &edit.id.clone(), |db| {
+        db.save_detail(edit, baseline)
+    })
 }
 #[tauri::command]
 fn start_game_analysis(state: State<'_, AppState>, id: String) -> CommandResult<String> {

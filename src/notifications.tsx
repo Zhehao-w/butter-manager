@@ -1,7 +1,10 @@
+import { useExitMotion } from './motion';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from './ui';
 
 type Notice = { id: number; message: string; kind: 'info' | 'error'; saved?: boolean };
+
+const progressDelay = 300;
 
 export function useDelayedBusy(busy: boolean) {
   const [visible, setVisible] = useState(false);
@@ -10,7 +13,7 @@ export function useDelayedBusy(busy: boolean) {
       setVisible(false);
       return;
     }
-    const timer = setTimeout(() => setVisible(true), 300);
+    const timer = setTimeout(() => setVisible(true), progressDelay);
     return () => clearTimeout(timer);
   }, [busy]);
   return busy && visible;
@@ -49,13 +52,15 @@ export function NotificationToast({
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const paused = hovered || focused;
+  const exit = useExitMotion<HTMLDivElement>(() => onDismiss(notice.id));
   useEffect(() => {
     if (paused) return;
-    const timer = setTimeout(() => onDismiss(notice.id), notice.kind === 'error' ? 6000 : 3000);
+    const timer = setTimeout(exit.dismiss, notice.kind === 'error' ? 6000 : 3000);
     return () => clearTimeout(timer);
   }, [notice.id, notice.kind, paused, onDismiss]);
   return (
     <div
+      ref={exit.ref}
       className={`toast ${notice.kind === 'error' ? 'toast-error' : ''}`}
       role={notice.kind === 'error' ? 'alert' : 'status'}
       onMouseEnter={() => setHovered(true)}
@@ -71,9 +76,44 @@ export function NotificationToast({
         <Icon name={notice.kind === 'error' ? 'info' : 'check'} />
       )}
       <span className="toast-message">{notice.message}</span>
-      <button aria-label="关闭通知" onClick={() => onDismiss(notice.id)}>
+      <button aria-label="关闭通知" onClick={exit.dismiss}>
         <Icon name="close" size={16} />
       </button>
     </div>
   );
+}
+
+export function useSaveFeedback(
+  setMessage: (text: string) => void,
+  setSaved: (text: string) => void,
+) {
+  const saveFeedbackTimer = useRef<number | null>(null);
+  const saveFeedbackOwner = useRef(0);
+  useEffect(
+    () => () => {
+      if (saveFeedbackTimer.current !== null) window.clearTimeout(saveFeedbackTimer.current);
+      saveFeedbackTimer.current = null;
+      saveFeedbackOwner.current += 1;
+    },
+    [],
+  );
+  return function beginSaveFeedback(progress: string) {
+    if (saveFeedbackTimer.current !== null) window.clearTimeout(saveFeedbackTimer.current);
+    const owner = ++saveFeedbackOwner.current;
+    const timer = window.setTimeout(() => {
+      if (owner !== saveFeedbackOwner.current) return;
+      saveFeedbackTimer.current = null;
+      setMessage(progress);
+    }, progressDelay);
+    saveFeedbackTimer.current = timer;
+    return (result?: string, saved = false) => {
+      if (owner !== saveFeedbackOwner.current) return;
+      window.clearTimeout(timer);
+      saveFeedbackTimer.current = null;
+      if (result) {
+        if (saved) setSaved(result);
+        else setMessage(result);
+      }
+    };
+  };
 }

@@ -96,6 +96,7 @@ beforeEach(() => {
     choices: [],
     warnings: [],
   }));
+  vi.mocked(api.suggestVersion).mockResolvedValue(['v1.2', 'folder_name']);
   vi.mocked(api.importAnalyze).mockResolvedValue('analysis');
   vi.mocked(api.importMatches).mockResolvedValue({});
   vi.mocked(api.job).mockResolvedValue(page);
@@ -1943,4 +1944,28 @@ describe('update engine defaults', () => {
       expect(!!selection.engine_override).toBe(explicitUnknown);
     },
   );
+});
+
+it('keeps incomplete arguments in the direct draft only', async () => {
+  renderNewImport();
+  await expandSettings('启动配置');
+  fireEvent.change(screen.getByRole('textbox', { name: '启动参数' }), {
+    target: { value: '"unfinished' },
+  });
+  fireEvent.click(screen.getByRole('checkbox', { name: '公共 MTool' }));
+  expect(screen.queryByRole('textbox', { name: '启动参数' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '预览导入与更新（1）' }));
+  await waitFor(() => expect(api.importPlan).toHaveBeenCalledOnce());
+  expect(vi.mocked(api.importPlan).mock.calls[0][1][0].launch_arguments).toBeUndefined();
+});
+it('refreshes an inferred version when the executable changes', async () => {
+  vi.mocked(api.suggestVersion).mockResolvedValue(['v2.0', 'file_name']);
+  vi.mocked(api.selectedLaunchEngine).mockResolvedValue('Unity');
+  vi.mocked(api.chooseLaunchFile).mockResolvedValue('Game-v2.0.exe');
+  renderNewImport();
+  await expandSettings('启动配置');
+  fireEvent.click(screen.getByRole('button', { name: '更改启动文件' }));
+  await screen.findAllByText('Game-v2.0.exe');
+  await expandSettings('基本信息');
+  expect((screen.getByRole('textbox', { name: '版本' }) as HTMLInputElement).value).toBe('v2.0');
 });

@@ -1,4 +1,8 @@
 :root {
+  --motion-fast: 120ms;
+  --motion-normal: 160ms;
+  --motion-expand: 180ms;
+  --motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   font-family:
     -apple-system, BlinkMacSystemFont, 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei',
     sans-serif;
@@ -8,7 +12,7 @@
   font-weight: 400;
   line-height: 1.5;
   --card: #fff;
-  --text-secondary: #788aa9;
+  --text-secondary: #607696;
   --favorite-color: #e89abd;
   --favorite-text: #984d73;
   --favorite-background: #ffedf5;
@@ -1248,7 +1252,7 @@ pre {
 }
 @media (prefers-reduced-motion: no-preference) {
   .modal[open] {
-    animation: modal-enter 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    animation: modal-enter 150ms var(--motion-ease);
   }
 }
 @keyframes modal-enter {
@@ -3586,6 +3590,9 @@ button.library-play-button:active:not(:disabled) {
   border-color: #aacaf5;
 }
 .quick-menu {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  max-width: calc(100vw - 16px);
   position: fixed;
   inset: auto;
   margin: 0;
@@ -3638,7 +3645,7 @@ button.library-play-button:active:not(:disabled) {
 }
 @media (prefers-reduced-motion: no-preference) {
   .quick-menu:popover-open {
-    animation: menu-enter 120ms ease-out;
+    animation: menu-enter var(--motion-fast) ease-out;
   }
   .library button.play-status,
   .quick-filter-chip {
@@ -4395,7 +4402,7 @@ tbody tr:not(:last-child) td {
 }
 .detail-hero {
   flex: none;
-  height: clamp(264px, 31dvh, 280px);
+  min-height: clamp(204px, 28dvh, 254px);
   padding: 26px 30px 20px;
   background-color: #fcfaff;
   background-image:
@@ -4408,7 +4415,7 @@ tbody tr:not(:last-child) td {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  height: 100%;
+  min-height: clamp(162px, 23dvh, 212px);
   min-width: 0;
   width: 60%;
   max-width: 650px;
@@ -4476,7 +4483,7 @@ tbody tr:not(:last-child) td {
 .detail-subtitle {
   width: 100%;
   margin: 0 0 4px;
-  color: #75839b;
+  color: #536987;
   font-size: 13px;
   white-space: nowrap;
   overflow: hidden;
@@ -4532,7 +4539,7 @@ tbody tr:not(:last-child) td {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   width: 100%;
-  margin: 14px 0 16px;
+  margin: 12px 0 0;
   gap: 10px;
   flex-shrink: 0;
 }
@@ -4572,6 +4579,7 @@ tbody tr:not(:last-child) td {
   box-shadow: none;
 }
 .detail-tabs {
+  isolation: isolate;
   display: flex;
   gap: 4px;
   padding: 4px;
@@ -4597,8 +4605,17 @@ tbody tr:not(:last-child) td {
 }
 .detail-tabs button[aria-selected='true'] {
   color: var(--accent);
+  position: relative;
+}
+.detail-tabs button[aria-selected='true']::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
   background: #fafdff;
-  border-color: #a9ceff;
+  border: 1px solid #a9ceff;
   box-shadow:
     0 2px 8px #406db012,
     inset 0 -2px 0 #6ba8ff;
@@ -4615,7 +4632,6 @@ tbody tr:not(:last-child) td {
 .detail-records > .game-maintenance {
   padding: 16px 20px;
 }
-.detail-card .card-title,
 .detail-records > .game-maintenance .card-title {
   margin-bottom: 12px;
 }
@@ -4731,9 +4747,9 @@ tbody tr:not(:last-child) td {
   gap: 20px;
   width: 100%;
   min-width: 0;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 18px;
-  color: #788ba7;
+  color: #536987;
 }
 button.detail-footer-path {
   border: 0;
@@ -4918,8 +4934,7 @@ button.detail-footer-path {
     display: none;
   }
   .detail-hero {
-    height: 280px;
-    padding: 24px 22px 18px;
+    padding: 18px 22px 16px;
     background-image:
       linear-gradient(90deg, #ffffffd9, #ffffffad 60%, #ffffff66), url('./assets/detail-hero.png');
   }
@@ -4948,6 +4963,87 @@ button.detail-footer-path {
   .detail-card-grid > .detail-card:nth-child(n) {
     grid-column: auto;
     grid-row: auto;
+  }
+}
+@media (max-width: 1050px) {
+  .library-quick-filters {
+    gap: 8px;
+  }
+  .quick-engine-section {
+    padding-left: 8px;
+  }
+  .library-quick-filters .quick-filter-chip {
+    padding-inline: 8px;
+    gap: 4px;
+  }
+}
+@media (max-height: 799px) {
+  .detail-hero {
+    min-height: 0;
+    padding-block: 14px;
+    background-position: right 18%;
+  }
+  .detail-hero-info {
+    min-height: 0;
+  }
+  .detail-hero h1 {
+    font-size: 23px;
+  }
+  .detail-title-line {
+    margin: 4px 0;
+  }
+  .detail-status-row {
+    gap: 5px;
+    margin-top: 2px;
+  }
+  .detail-actions {
+    margin-top: 10px;
+  }
+  .detail-actions > button {
+    min-height: 38px;
+    padding-block: 6px;
+  }
+}
+@media (max-height: 680px) {
+  .detail-hero {
+    padding-block: 12px;
+    background-position: right top;
+    background-size:
+      cover,
+      min(100%, 880px) auto;
+    background-image:
+      linear-gradient(90deg, #fcfaff 26%, #fcfaffb8 52%, transparent 76%),
+      url('./assets/detail-hero.png');
+  }
+  .detail-hero h1 {
+    font-size: 21px;
+  }
+  .detail-hero-summary {
+    flex-flow: row wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 5px 8px;
+  }
+  .detail-title-line {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+  }
+  .detail-subtitle {
+    margin: 0;
+    font-size: 12px;
+  }
+  .detail-status-row {
+    width: 100%;
+  }
+  .modal-detail > .detail-toolbar .detail-tabs button {
+    min-height: 36px;
+  }
+  .detail-card {
+    padding-block: 12px;
+  }
+  .detail-card .form-grid {
+    row-gap: 8px;
   }
 }
 @media (max-width: 650px) {
@@ -6540,4 +6636,76 @@ button.save-editor-entry:active:not(:disabled) {
 .modal-tag-action form .muted,
 .modal-tag-action .error {
   margin: 10px 0 0;
+}
+
+@keyframes content-enter {
+  from {
+    opacity: 0.65;
+  }
+}
+@keyframes toast-enter {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .toast,
+  .detail-feedback:not(:empty) {
+    animation: toast-enter var(--motion-normal) var(--motion-ease);
+  }
+  .library-main > .library,
+  .batch-import:not([hidden]),
+  .scan-page:not([hidden]),
+  .settings-card:not([hidden]),
+  .modal-detail [data-detail-tab]:not([hidden]),
+  .import-settings-panel:not([hidden]) {
+    animation: content-enter var(--motion-fast) ease-out;
+  }
+  @media (hover: hover) {
+    .game-card {
+      transition:
+        background-color var(--motion-fast),
+        border-color var(--motion-fast),
+        translate var(--motion-normal) var(--motion-ease),
+        box-shadow var(--motion-normal) ease;
+    }
+    .game-card:hover {
+      translate: 0 -2px;
+      box-shadow: 0 6px 16px #407ccc1a;
+    }
+  }
+  @supports (interpolate-size: allow-keywords) {
+    details:is(
+        .advanced-launch,
+        .analysis,
+        .import-launch-update,
+        .bat-result,
+        .settings-maintenance
+      )::details-content,
+    .import-disclosure-content {
+      interpolate-size: allow-keywords;
+      overflow: clip;
+      height: 0;
+      transition:
+        height var(--motion-expand) var(--motion-ease),
+        content-visibility var(--motion-expand) allow-discrete,
+        display var(--motion-expand) allow-discrete;
+    }
+    details:is(
+        .advanced-launch,
+        .analysis,
+        .import-launch-update,
+        .bat-result,
+        .settings-maintenance
+      )[open]::details-content,
+    .import-disclosure-content:not([hidden]) {
+      height: auto;
+    }
+    @starting-style {
+      .import-disclosure-content:not([hidden]) {
+        height: 0;
+      }
+    }
+  }
 }

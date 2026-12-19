@@ -168,7 +168,8 @@ export const api = {
     invoke<string>('start_registration', { scanId, selections }),
   deepAnalyze: (scanId: string, path: string) =>
     invoke<string>('start_deep_analysis', { scanId, path }),
-  saveGame: (edit: GameEdit) => invoke<Game>('save_game', { edit }),
+  saveGame: ({ baseline, ...edit }: GameEdit & { baseline?: Game }) =>
+    invoke<Game>('save_game', { edit, baseline }),
   startGameAnalysis: (id: string) => invoke<string>('start_game_analysis', { id }),
   play: (id: string, configuration?: LaunchConfiguration) =>
     invoke<Game>('play_game', { id, configuration }),

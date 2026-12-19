@@ -735,3 +735,19 @@ describe('Save Editor Lite', () => {
     ).toBe(true);
   });
 });
+
+it('drops the previous editable document when the replacement slot fails to load', async () => {
+  render(<SaveEditor game={game} onClose={vi.fn()} />);
+  await screen.findByLabelText('金钱');
+  vi.mocked(api.listEditableSaves).mockResolvedValue({
+    detected_locations: [],
+    warnings: [],
+    slots: [doc('two').slot],
+  });
+  vi.mocked(api.readEditableSave).mockRejectedValue('bad slot');
+  fireEvent.click(screen.getByRole('button', { name: '刷新' }));
+  await screen.findByText('bad slot');
+  expect((screen.getByLabelText('存档槽位') as HTMLSelectElement).value).toBe('two');
+  expect(screen.queryByLabelText('金钱')).toBeNull();
+  expect(api.applySaveEdits).not.toHaveBeenCalled();
+});

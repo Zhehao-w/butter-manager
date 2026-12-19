@@ -1,3 +1,4 @@
+import { motionEnabled } from './motion';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { api } from './api';
@@ -26,6 +27,23 @@ export function FavoriteButton({
   disabled: boolean;
   onChange: () => void;
 }) {
+  const star = useRef<HTMLSpanElement>(null);
+  const previous = useRef({ id: game.id, favorite: game.favorite });
+  useEffect(() => {
+    const added = game.id === previous.current.id && game.favorite && !previous.current.favorite;
+    previous.current = { id: game.id, favorite: game.favorite };
+    if (!added || !motionEnabled()) return;
+    const animation = star.current?.animate?.(
+      [
+        { scale: '1' },
+        { scale: '1.2', offset: 0.4 },
+        { scale: '.96', offset: 0.75 },
+        { scale: '1' },
+      ],
+      { duration: 200, easing: 'ease-out' },
+    );
+    return () => animation?.cancel();
+  }, [game.id, game.favorite]);
   const label = `${game.favorite ? '取消收藏' : '收藏'} ${game.display_title}`;
   return (
     <button
@@ -40,7 +58,7 @@ export function FavoriteButton({
         onChange();
       }}
     >
-      <span className="favorite-star" aria-hidden="true">
+      <span ref={star} className="favorite-star" aria-hidden="true">
         <Icon name="star" size={17} />
         <Icon name="star" size={17} filled />
       </span>

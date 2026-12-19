@@ -97,12 +97,16 @@ export function QuickMenu({
     const box = button.getBoundingClientRect();
     menu.style.left =
       Math.max(8, Math.min(box.left, window.innerWidth - menu.offsetWidth - 8)) + 'px';
-    menu.style.top =
-      (box.bottom + menu.offsetHeight + 8 < window.innerHeight
-        ? box.bottom + 5
-        : box.top - menu.offsetHeight - 5) + 'px';
+    const below = window.innerHeight - box.bottom - 13;
+    const above = box.top - 13;
+    const down = menu.offsetHeight <= below || below >= above;
+    menu.style.maxHeight = Math.max(0, down ? below : above) + 'px';
+    menu.style.top = Math.max(8, down ? box.bottom + 5 : box.top - menu.offsetHeight - 5) + 'px';
     menu.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
-    const close = () => setOpen(false);
+    const close = (event: Event) => {
+      if (event.target instanceof Node && menu.contains(event.target)) return;
+      setOpen(false);
+    };
     window.addEventListener('resize', close);
     window.addEventListener('scroll', close, true);
     return () => {
@@ -134,6 +138,18 @@ export function QuickMenu({
           aria-label={label}
           className="quick-menu"
           onKeyDown={(e) => {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              if ((e.target as Element).closest('select,input')) return;
+              const items = Array.from(
+                e.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'),
+              );
+              if (!items.length) return;
+              e.preventDefault();
+              const index = items.indexOf(document.activeElement as HTMLButtonElement);
+              items[
+                (index + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
+              ].focus();
+            }
             if (e.key === 'Escape') {
               e.preventDefault();
               anchor.current?.focus({ preventScroll: true });

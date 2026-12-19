@@ -139,6 +139,8 @@ describe('library organization', () => {
     expect(row.textContent).toContain('汉化');
     vi.mocked(api.setPlayStatuses).mockResolvedValueOnce([{ ...tagged, play_status: 'PLAYING' }]);
     fireEvent.click(within(row).getByRole('button', { name: /修改游玩状态/ }));
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(within(row).getByRole('button', { name: '正在玩' }));
     fireEvent.click(within(row).getByRole('button', { name: '正在玩' }));
     await waitFor(() =>
       expect(within(row).getByRole('button', { name: /修改游玩状态/ }).textContent).toBe('正在玩'),
@@ -4168,6 +4170,11 @@ describe('scan synchronization races', () => {
     });
     fireEvent.click(within(detail).getByRole('button', { name: '保存资料' }));
     await screen.findByRole('dialog', { name: 'Saved name' });
+    expect(vi.mocked(api.saveGame).mock.calls[0][0].baseline).toMatchObject({
+      id: game.id,
+      engine: game.engine,
+      display_title: game.display_title,
+    });
     await act(async () => {
       finish([{ ...game, engine: 'Unity' }]);
     });

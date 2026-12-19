@@ -8,7 +8,7 @@
   font-weight: 400;
   line-height: 1.5;
   --card: #fff;
-  --text-secondary: #788aa9;
+  --text-secondary: #607696;
   --favorite-color: #e89abd;
   --favorite-text: #984d73;
   --favorite-background: #ffedf5;
@@ -3586,6 +3586,9 @@ button.library-play-button:active:not(:disabled) {
   border-color: #aacaf5;
 }
 .quick-menu {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  max-width: calc(100vw - 16px);
   position: fixed;
   inset: auto;
   margin: 0;
@@ -4395,7 +4398,7 @@ tbody tr:not(:last-child) td {
 }
 .detail-hero {
   flex: none;
-  height: clamp(264px, 31dvh, 280px);
+  min-height: clamp(204px, 28dvh, 254px);
   padding: 26px 30px 20px;
   background-color: #fcfaff;
   background-image:
@@ -4408,7 +4411,7 @@ tbody tr:not(:last-child) td {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  height: 100%;
+  min-height: clamp(162px, 23dvh, 212px);
   min-width: 0;
   width: 60%;
   max-width: 650px;
@@ -4476,7 +4479,7 @@ tbody tr:not(:last-child) td {
 .detail-subtitle {
   width: 100%;
   margin: 0 0 4px;
-  color: #75839b;
+  color: #536987;
   font-size: 13px;
   white-space: nowrap;
   overflow: hidden;
@@ -4532,7 +4535,7 @@ tbody tr:not(:last-child) td {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   width: 100%;
-  margin: 14px 0 16px;
+  margin: 12px 0 0;
   gap: 10px;
   flex-shrink: 0;
 }
@@ -4615,7 +4618,6 @@ tbody tr:not(:last-child) td {
 .detail-records > .game-maintenance {
   padding: 16px 20px;
 }
-.detail-card .card-title,
 .detail-records > .game-maintenance .card-title {
   margin-bottom: 12px;
 }
@@ -4731,9 +4733,9 @@ tbody tr:not(:last-child) td {
   gap: 20px;
   width: 100%;
   min-width: 0;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 18px;
-  color: #788ba7;
+  color: #536987;
 }
 button.detail-footer-path {
   border: 0;
@@ -4918,8 +4920,7 @@ button.detail-footer-path {
     display: none;
   }
   .detail-hero {
-    height: 280px;
-    padding: 24px 22px 18px;
+    padding: 18px 22px 16px;
     background-image:
       linear-gradient(90deg, #ffffffd9, #ffffffad 60%, #ffffff66), url('./assets/detail-hero.png');
   }
@@ -4948,6 +4949,87 @@ button.detail-footer-path {
   .detail-card-grid > .detail-card:nth-child(n) {
     grid-column: auto;
     grid-row: auto;
+  }
+}
+@media (max-width: 1050px) {
+  .library-quick-filters {
+    gap: 8px;
+  }
+  .quick-engine-section {
+    padding-left: 8px;
+  }
+  .library-quick-filters .quick-filter-chip {
+    padding-inline: 8px;
+    gap: 4px;
+  }
+}
+@media (max-height: 799px) {
+  .detail-hero {
+    min-height: 0;
+    padding-block: 14px;
+    background-position: right 18%;
+  }
+  .detail-hero-info {
+    min-height: 0;
+  }
+  .detail-hero h1 {
+    font-size: 23px;
+  }
+  .detail-title-line {
+    margin: 4px 0;
+  }
+  .detail-status-row {
+    gap: 5px;
+    margin-top: 2px;
+  }
+  .detail-actions {
+    margin-top: 10px;
+  }
+  .detail-actions > button {
+    min-height: 38px;
+    padding-block: 6px;
+  }
+}
+@media (max-height: 680px) {
+  .detail-hero {
+    padding-block: 12px;
+    background-position: right top;
+    background-size:
+      cover,
+      min(100%, 880px) auto;
+    background-image:
+      linear-gradient(90deg, #fcfaff 26%, #fcfaffb8 52%, transparent 76%),
+      url('./assets/detail-hero.png');
+  }
+  .detail-hero h1 {
+    font-size: 21px;
+  }
+  .detail-hero-summary {
+    flex-flow: row wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 5px 8px;
+  }
+  .detail-title-line {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+  }
+  .detail-subtitle {
+    margin: 0;
+    font-size: 12px;
+  }
+  .detail-status-row {
+    width: 100%;
+  }
+  .modal-detail > .detail-toolbar .detail-tabs button {
+    min-height: 36px;
+  }
+  .detail-card {
+    padding-block: 12px;
+  }
+  .detail-card .form-grid {
+    row-gap: 8px;
   }
 }
 @media (max-width: 650px) {

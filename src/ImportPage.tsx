@@ -1,7 +1,7 @@
 import { suggestedMtoolStrategy } from './scan';
 import { MToolStrategyField } from './MToolStrategyField';
 import { LaunchArgumentsField } from './LaunchArgumentsField';
-import { launchArgumentsError } from './launchArguments';
+import { launchArgumentsError, supportsLaunchArguments } from './launchArguments';
 import {
   Children,
   isValidElement,
@@ -45,6 +45,10 @@ import type {
   Settings,
   JobPage,
 } from './types';
+
+type ImportDraft = ImportSelection & { versionManual?: boolean; versionRequest?: symbol };
+const versionFile = (choice: ImportSelection) =>
+  choice.external_player ? choice.external_player.game_file : choice.executable || null;
 
 const leaf = (path: string) => path.replaceAll('\\', '/').split('/').filter(Boolean).at(-1) || '';
 function initialSelection(c: ScanCandidate): ImportSelection {
@@ -299,7 +303,7 @@ export function ImportPage({
 }) {
   const gamesById = indexGames(games);
   const [candidates, setCandidates] = useState<ScanCandidate[]>([]);
-  const [choices, setChoices] = useState<Record<string, ImportSelection>>({});
+  const [choices, setChoices] = useState<Record<string, ImportDraft>>({});
   const sourcesToConfirm = useRef(new Set<string>());
   const sourceIdentities = useRef(new Map<string, string>());
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -588,8 +592,34 @@ export function ImportPage({
     () => new Map(candidates.map((candidate) => [candidate.install_path, candidate])),
     [candidates],
   );
-  function update(source: string, change: Partial<ImportSelection>) {
+  function update(source: string, change: Partial<ImportDraft>) {
     const candidate = candidatesByPath.get(source);
+    const previous = choices[source];
+    if (
+      candidate &&
+      previous &&
+      !previous.versionManual &&
+      ('executable' in change || 'external_player' in change)
+    ) {
+      const file = versionFile({ ...previous, ...change });
+      if (file !== versionFile(previous)) {
+        const request = Symbol();
+        change = { ...change, versionRequest: request };
+        const finish = (version: string) =>
+          setChoices((current) => {
+            const choice = current[source];
+            if (choice?.versionRequest !== request || choice.versionManual) return current;
+            return { ...current, [source]: { ...choice, version, versionRequest: undefined } };
+          });
+        void api
+          .suggestVersion(candidate.suggested_title, file)
+          .then(([version]) => finish(version))
+          .catch((reason) => {
+            finish('Unknown');
+            onError(String(reason));
+          });
+      }
+    }
     if (change.existing_id || change.new_override) sourcesToConfirm.current.delete(source);
     setChoices((current) => ({
       ...current,
@@ -707,37 +737,38 @@ export function ImportPage({
     setReviewingPlan(false);
     setJobId(job);
   }
-  const { validSelections, unresolvedMatches, missingLaunchFiles, invalidArguments } =
-    useMemo(() => {
-      const validSelections: ImportSelection[] = [];
-      let unresolvedMatches = 0,
-        missingLaunchFiles = 0,
-        invalidArguments = '';
-      for (const { install_path: source } of newCandidates) {
-        const choice = choices[source];
-        if (!selected.has(source) || !choice) continue;
-        validSelections.push(choice);
-        if (
-          !choice.existing_id &&
-          !choice.new_override &&
-          (sourcesToConfirm.current.has(source) || matches[source]?.length)
-        )
-          unresolvedMatches++;
-        if (choice.external_player ? !choice.external_player.game_file : !choice.executable)
-          missingLaunchFiles++;
-        invalidArguments ||= launchArgumentsError(
-          choice.launch_arguments ??
-            gamesById.get(choice.existing_id ?? '')?.launch_arguments ??
-            '',
-        );
-      }
-      return { validSelections, unresolvedMatches, missingLaunchFiles, invalidArguments };
-    }, [newCandidates, choices, selected, matches, gamesById]);
+  const { validSelections, unresolvedMatches, missingLaunchFiles, selectionIssue } = useMemo(() => {
+    const validSelections: ImportSelection[] = [];
+    let unresolvedMatches = 0,
+      missingLaunchFiles = 0,
+      selectionIssue = '';
+    for (const { install_path: source } of newCandidates) {
+      const choice = choices[source];
+      if (!selected.has(source) || !choice) continue;
+      const { versionManual: _, versionRequest, ...selection } = choice;
+      if (versionRequest) selectionIssue ||= '正在识别启动文件版本…';
+      const error = launchArgumentsError(
+        choice.launch_arguments ?? gamesById.get(choice.existing_id ?? '')?.launch_arguments ?? '',
+      );
+      if (supportsLaunchArguments(choice)) selectionIssue ||= error;
+      else if (error) delete selection.launch_arguments;
+      validSelections.push(selection);
+      if (
+        !choice.existing_id &&
+        !choice.new_override &&
+        (sourcesToConfirm.current.has(source) || matches[source]?.length)
+      )
+        unresolvedMatches++;
+      if (choice.external_player ? !choice.external_player.game_file : !choice.executable)
+        missingLaunchFiles++;
+    }
+    return { validSelections, unresolvedMatches, missingLaunchFiles, selectionIssue };
+  }, [newCandidates, choices, selected, matches, gamesById]);
   const planBlockReason = unresolvedMatches
     ? `还有 ${unresolvedMatches} 项需要确认关联，请选择已有游戏或“改为新游戏”。`
     : missingLaunchFiles
       ? `还有 ${missingLaunchFiles} 项需要选择启动文件。`
-      : invalidArguments || '';
+      : selectionIssue || '';
   const linkRecommendations = linkSource ? matches[linkSource] : undefined;
   const linkGames = useMemo(() => {
     if (!linkSource) return [];
@@ -968,16 +999,16 @@ export function ImportPage({
               const strategy = choice.mtool_strategy ?? existing?.mtool_strategy ?? 'INJECT';
               const launchArguments = choice.launch_arguments ?? existing?.launch_arguments ?? '';
               const hasLaunchArguments =
-                !toolLaunch &&
-                !choice.external_player &&
-                launchFileKind(choice.executable) === 'exe' &&
-                !!launchArguments.trim();
+                supportsLaunchArguments(choice) && !!launchArguments.trim();
               const mtoolIssue =
                 toolLaunch && (!settings.mtool_root || launchFileKind(choice.executable) !== 'exe');
               const issues = [
                 ...(associationIssue ? ['发现可能已有的游戏，请选择关联或明确按新游戏导入。'] : []),
                 ...(saveIssue
                   ? ['旧游戏未配置存档位置：请先在游戏详情添加位置，或选择使用新包存档。']
+                  : []),
+                ...(toolLaunch && choice.engine === 'RPG Developer Bakin' && strategy !== 'BAKIN'
+                  ? ['已识别 Bakin，建议在启动配置中选择「Bakin 专用启动」。']
                   : []),
                 ...(toolLaunch && !settings.mtool_root
                   ? ['请先配置公共 MTool，或取消公共 MTool 启动。']
@@ -1151,7 +1182,13 @@ export function ImportPage({
                               value={choice.version === 'Unknown' ? '' : choice.version}
                               placeholder="-"
                               disabled={disabled}
-                              onChange={(e) => update(source, { version: e.target.value })}
+                              onChange={(e) =>
+                                update(source, {
+                                  version: e.target.value,
+                                  versionManual: true,
+                                  versionRequest: undefined,
+                                })
+                              }
                             />
                           </label>
                           <label>
@@ -1297,17 +1334,15 @@ export function ImportPage({
                             />
                           </div>
                         )}
-                        {!choice.mtool &&
-                          !choice.external_player &&
-                          launchFileKind(choice.executable) === 'exe' && (
-                            <div className="form-grid">
-                              <LaunchArgumentsField
-                                value={choice.launch_arguments ?? existing?.launch_arguments ?? ''}
-                                onChange={(value) => update(source, { launch_arguments: value })}
-                                disabled={disabled}
-                              />
-                            </div>
-                          )}
+                        {supportsLaunchArguments(choice) && (
+                          <div className="form-grid">
+                            <LaunchArgumentsField
+                              value={choice.launch_arguments ?? existing?.launch_arguments ?? ''}
+                              onChange={(value) => update(source, { launch_arguments: value })}
+                              disabled={disabled}
+                            />
+                          </div>
+                        )}
                         {existing && (
                           <details className="import-launch-update">
                             <summary>更新启动配置</summary>

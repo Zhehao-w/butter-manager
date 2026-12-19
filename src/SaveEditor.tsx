@@ -95,11 +95,10 @@ export function SaveEditor({
     setExpanded(new Set());
     setValueEditor(null);
     setSearch('');
-    if (!id) {
-      setDocument(null);
-      setSlotId('');
-      return;
-    }
+    // A failed read must never leave the previous slot editable.
+    setSlotId(id);
+    setDocument(null);
+    if (!id) return;
     const knownPassword = passwords.current.get(id);
     const next = await api.readEditableSave(
       game.id,
@@ -107,7 +106,6 @@ export function SaveEditor({
       ...(knownPassword === undefined ? [] : [knownPassword]),
     );
     if (!alive.current) return;
-    setSlotId(id);
     setDocument(next);
     if (next.slot.format === 'RenPy') lastNormalSlot.current = next.slot.id;
     setCategory(next.slot.format === 'Persistent' ? 'persistent' : 'variables');

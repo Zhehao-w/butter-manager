@@ -49,6 +49,21 @@ pub(crate) fn config_from_game(game: &Game) -> crate::importer::VersionConfig {
     }
 }
 
+fn launch_changed(edit: &GameEdit, existing: &Game) -> bool {
+    edit.mtool_strategy
+        .is_some_and(|value| value != existing.mtool_strategy)
+        || edit
+            .launch_arguments
+            .as_ref()
+            .is_some_and(|value| value != &existing.launch_arguments)
+        || edit.launch_type != existing.launch_type
+        || edit.main_executable != existing.main_executable
+        || edit.external_player != existing.external_player
+        || edit.mtool_target_exe != existing.mtool_target_exe
+        || edit.mtool_loader != existing.mtool_loader
+        || edit.working_directory != existing.working_directory
+}
+
 impl Database {
     #[cfg(test)]
     pub(crate) fn fail_version_commit(&self, fail: bool) -> Result<()> {
@@ -1092,8 +1107,41 @@ impl Database {
         Ok(game)
     }
 
-    pub fn edit_game(&mut self, mut edit: GameEdit) -> Result<Game> {
+    #[cfg(test)]
+    pub fn edit_game(&mut self, edit: GameEdit) -> Result<Game> {
+        self.save_detail(edit, None)
+    }
+
+    pub fn save_detail(&mut self, mut edit: GameEdit, baseline: Option<Game>) -> Result<Game> {
         let existing = self.game(&edit.id)?;
+        // A scan can commit before its response reaches the open detail.
+        if let Some(base) = baseline {
+            if base.id != existing.id || base.install_path != existing.install_path {
+                return Err(Error::Validation("游戏位置已变化，请重新打开详情".into()));
+            }
+            if !launch_changed(&edit, &base) {
+                edit.launch_type.clone_from(&existing.launch_type);
+                edit.main_executable.clone_from(&existing.main_executable);
+                edit.external_player.clone_from(&existing.external_player);
+                edit.mtool_target_exe.clone_from(&existing.mtool_target_exe);
+                edit.mtool_loader.clone_from(&existing.mtool_loader);
+                edit.working_directory
+                    .clone_from(&existing.working_directory);
+                edit.launch_arguments = None;
+                edit.mtool_strategy = None;
+            }
+            if edit.engine == base.engine {
+                edit.engine.clone_from(&existing.engine);
+            }
+            if edit.save_paths == base.save_paths {
+                edit.save_paths.clone_from(&existing.save_paths);
+            }
+            // Status has its own immediate-save command.
+            edit.play_status.clone_from(&existing.play_status);
+            if edit.tags.as_ref() == Some(&base.tags) {
+                edit.tags = None;
+            }
+        }
         let engine = edit.engine.trim();
         if engine.is_empty() || engine.chars().count() > 80 || engine.chars().any(char::is_control)
         {
@@ -1121,16 +1169,8 @@ impl Database {
         if edit.launch_type == "MTOOL" && mtool_strategy == crate::domain::MToolStrategy::Bakin {
             edit.working_directory = ".".into();
         }
-        let launch_changed = mtool_strategy != existing.mtool_strategy
-            || launch_arguments != existing.launch_arguments
-            || edit.launch_type != existing.launch_type
-            || edit.main_executable != existing.main_executable
-            || edit.external_player != existing.external_player
-            || edit.mtool_target_exe != existing.mtool_target_exe
-            || edit.mtool_loader != existing.mtool_loader
-            || edit.working_directory != existing.working_directory;
         // Metadata/status edits remain available even when launch files are missing.
-        if launch_changed {
+        if launch_changed(&edit, &existing) {
             if edit.launch_type == "EXTERNAL_PLAYER" {
                 let config = edit
                     .external_player
@@ -1211,15 +1251,7 @@ impl Database {
                     .map_err(|e| Error::Validation(e.to_string()))?
             ],
         )?;
-        if mtool_strategy != existing.mtool_strategy
-            || launch_arguments != existing.launch_arguments
-            || edit.external_player != existing.external_player
-            || edit.launch_type != existing.launch_type
-            || edit.main_executable != existing.main_executable
-            || edit.mtool_target_exe != existing.mtool_target_exe
-            || edit.mtool_loader != existing.mtool_loader
-            || edit.working_directory != existing.working_directory
-        {
+        if launch_changed(&edit, &existing) {
             transaction.execute(
                 "UPDATE games SET launch_source='manual' WHERE id=?1",
                 [&edit.id],
@@ -1734,7 +1766,8 @@ mod tests {
             .register(&[analyze_directory(&root).unwrap()])
             .unwrap()
             .remove(0);
-        assert!(db.game(&id).unwrap().save_paths.is_empty());
+        let baseline = db.game(&id).unwrap();
+        assert!(baseline.save_paths.is_empty());
         std::fs::create_dir_all(root.join("www/save")).unwrap();
         let mut candidate = analyze_directory(&root).unwrap();
         assert_eq!(candidate.save_paths, vec!["<GAME>/www/save"]);
@@ -1747,6 +1780,11 @@ mod tests {
             .sync_mtool_defaults(std::slice::from_ref(&candidate))
             .unwrap()
             .is_empty());
+        let mut stale = draft(&baseline);
+        stale.display_title = "New title".into();
+        let saved = db.save_detail(stale, Some(baseline)).unwrap();
+        assert_eq!(saved.display_title, "New title");
+        assert_eq!(saved.save_paths, changed[0].save_paths);
         let mut edit = draft(&changed[0]);
         edit.save_paths = vec!["<GAME>/自定义存档".into()];
         db.edit_game(edit).unwrap();
@@ -2577,7 +2615,8 @@ mod tests {
                 .register(&[analyze_directory(&root).unwrap()])
                 .unwrap()
                 .remove(0);
-            assert_eq!(db.game(&id).unwrap().launch_type, "DIRECT");
+            let baseline = db.game(&id).unwrap();
+            assert_eq!(baseline.launch_type, "DIRECT");
             for file in ["bakinplayer.exe", "bakinengine.dll", "data.rbpack"] {
                 std::fs::write(root.join("data").join(file), b"synthetic").unwrap();
             }
@@ -2592,6 +2631,13 @@ mod tests {
             assert_eq!(scan.mtool_detected, marker);
             let saved = db.sync_mtool_defaults(&[scan.clone()]).unwrap();
             assert_eq!(saved.len(), 1);
+            let mut stale = draft(&baseline);
+            stale.display_title = "Renamed".into();
+            let merged = db.save_detail(stale, Some(baseline)).unwrap();
+            assert_eq!(merged.engine, "RPG Developer Bakin");
+            assert_eq!(merged.launch_type, saved[0].launch_type);
+            assert_eq!(merged.mtool_strategy, saved[0].mtool_strategy);
+            assert!(!db.manual_launch(&id).unwrap());
             assert_eq!(saved[0].engine, "RPG Developer Bakin");
             assert_eq!(
                 saved[0].launch_type,

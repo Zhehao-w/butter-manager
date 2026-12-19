@@ -5,7 +5,7 @@ import { DiscardConfirmation } from './DiscardConfirmation';
 import { iconLicense, virtualLicense } from './iconCredits';
 import { LibraryRelocation } from './LibraryRelocation';
 import type { Settings, ToolCheck, LibraryRelocationReport } from './types';
-import { BrowseButton, CardTitle, CodeBlock, Icon, Modal, PageHeader } from './ui';
+import { PathInput, BrowseButton, CardTitle, CodeBlock, Icon, Modal, PageHeader } from './ui';
 import { useWindowCloseGuard } from './windowClose';
 
 declare const __BUILD_COMMIT__: string;
@@ -184,15 +184,12 @@ export function SettingsPage({
               <div className="form-grid settings-library-fields">
                 <label>
                   游戏库根目录（Game Root）
-                  <div className="path-input">
-                    <input
-                      value={draft.game_root}
-                      onChange={(event) => field('game_root', event.target.value)}
-                    />
-                    <BrowseButton type="button" onClick={() => void browse('game_root')}>
-                      浏览目录…
-                    </BrowseButton>
-                  </div>
+                  <PathInput
+                    value={draft.game_root}
+                    onChange={(event) => field('game_root', event.target.value)}
+                    browseLabel="浏览目录…"
+                    onBrowse={() => void browse('game_root')}
+                  />
                 </label>
                 <label>
                   扫描线程
@@ -267,15 +264,12 @@ export function SettingsPage({
               <div className="form-grid">
                 <label className="full">
                   共享 MTool 目录（Shared MTool Root）
-                  <div className="path-input">
-                    <input
-                      value={draft.mtool_root}
-                      onChange={(event) => field('mtool_root', event.target.value)}
-                    />
-                    <BrowseButton type="button" onClick={() => void browse('mtool_root')}>
-                      浏览目录…
-                    </BrowseButton>
-                  </div>
+                  <PathInput
+                    value={draft.mtool_root}
+                    onChange={(event) => field('mtool_root', event.target.value)}
+                    browseLabel="浏览目录…"
+                    onBrowse={() => void browse('mtool_root')}
+                  />
                 </label>
                 <label>
                   注入器路径（相对共享目录）

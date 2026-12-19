@@ -4029,9 +4029,21 @@ describe('iteration interactions', () => {
     await waitForEnabledButton('确认关联目录', within(modal));
     expect(api.previewRelocation).toHaveBeenCalledWith(game.id, path);
     expect(api.relocateGame).not.toHaveBeenCalled();
+    const file = within(modal).getByRole('textbox', { name: /新目录启动文件/ });
+    const work = within(modal).getByRole('textbox', { name: '启动工作目录' }) as HTMLInputElement;
+    fireEvent.change(file, { target: { value: '手动/Game.exe' } });
+    expect(work.value).toBe('手动');
+    vi.mocked(api.chooseLaunchFile).mockResolvedValue('包装/Game.exe');
+    fireEvent.click(within(modal).getByRole('button', { name: '浏览启动文件…' }));
+    await waitFor(() => expect(work.value).toBe('包装'));
+    await waitForEnabledButton('确认关联目录', within(modal));
     fireEvent.click(within(modal).getByRole('button', { name: '确认关联目录' }));
     await within(modal).findByText('已关联新目录，原有游戏资料保留。');
-    expect(api.relocateGame).toHaveBeenCalledWith(plan);
+    expect(api.relocateGame).toHaveBeenCalledWith({
+      ...plan,
+      main_executable: '包装/Game.exe',
+      working_directory: '包装',
+    });
     expect(screen.getByRole('dialog')).toBe(modal);
     showDetailTab('基础信息');
     expect((within(modal).getByRole('textbox', { name: '版本' }) as HTMLInputElement).value).toBe(

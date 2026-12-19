@@ -7,7 +7,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { api } from './api';
 import { launchConfiguration, sameLaunch, mergeDetailDraft } from './gameSync';
 import { useSaveFeedback, useNotifications, SaveSuccessMark } from './notifications';
-import { Warnings, Icon, Modal, engineTone, CodeBlock, BrowseButton } from './ui';
+import { Warnings, Icon, Modal, engineTone, CodeBlock, PathInput, BrowseButton } from './ui';
 import {
   optional,
   displayVersion,
@@ -900,50 +900,43 @@ export function GameDetail({
                 ) : (
                   <label className="full">
                     启动文件（相对游戏目录）
-                    <div className="path-input">
-                      <input
-                        onFocus={() => {
-                          beforeTyping.current = draft;
-                        }}
-                        onBlur={(event) => {
-                          const file = optional(event.target.value);
-                          if (file && isQspFile(file))
-                            selectQsp(file, beforeTyping.current ?? draft);
-                          else if (file && launchFileKind(file) !== 'exe')
-                            field('launch_type', 'DIRECT');
-                        }}
-                        value={draft.main_executable || ''}
-                        onChange={(event) => {
-                          const exe = optional(event.target.value);
-                          field('main_executable', exe);
-                          if (draft.launch_type === 'MTOOL') field('mtool_target_exe', exe);
-                          else field('working_directory', launchFileParent(exe));
-                        }}
-                      />
-                      <BrowseButton
-                        type="button"
-                        onClick={() =>
-                          void run(async () => {
-                            const exe = await api.chooseLaunchFile(game.install_path);
-                            if (exe) {
-                              if (isQspFile(exe)) {
-                                selectQsp(exe);
-                                return;
-                              }
-                              field('main_executable', exe);
-                              if (draft.launch_type === 'MTOOL') field('mtool_target_exe', exe);
-                              else field('working_directory', launchFileParent(exe));
-                              if (launchFileKind(exe) !== 'exe') {
-                                field('launch_type', 'DIRECT');
-                                field('working_directory', launchFileParent(exe));
-                              }
+                    <PathInput
+                      onFocus={() => {
+                        beforeTyping.current = draft;
+                      }}
+                      onBlur={(event) => {
+                        const file = optional(event.target.value);
+                        if (file && isQspFile(file)) selectQsp(file, beforeTyping.current ?? draft);
+                        else if (file && launchFileKind(file) !== 'exe')
+                          field('launch_type', 'DIRECT');
+                      }}
+                      value={draft.main_executable || ''}
+                      onChange={(event) => {
+                        const exe = optional(event.target.value);
+                        field('main_executable', exe);
+                        if (draft.launch_type === 'MTOOL') field('mtool_target_exe', exe);
+                        else field('working_directory', launchFileParent(exe));
+                      }}
+                      browseLabel="浏览启动文件…"
+                      onBrowse={() =>
+                        void run(async () => {
+                          const exe = await api.chooseLaunchFile(game.install_path);
+                          if (exe) {
+                            if (isQspFile(exe)) {
+                              selectQsp(exe);
+                              return;
                             }
-                          })
-                        }
-                      >
-                        浏览启动文件…
-                      </BrowseButton>
-                    </div>
+                            field('main_executable', exe);
+                            if (draft.launch_type === 'MTOOL') field('mtool_target_exe', exe);
+                            else field('working_directory', launchFileParent(exe));
+                            if (launchFileKind(exe) !== 'exe') {
+                              field('launch_type', 'DIRECT');
+                              field('working_directory', launchFileParent(exe));
+                            }
+                          }
+                        })
+                      }
+                    />
                     <span className="muted">
                       EXE 直接运行，BAT 请手动选择可信脚本。其他文档用 Windows 默认应用打开，QSP
                       使用本地播放器。

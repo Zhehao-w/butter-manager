@@ -1,5 +1,5 @@
 import { useState, useId, useLayoutEffect, useRef } from 'react';
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from 'react';
 import type { Game } from './types';
 import libraryIcon from './assets/lucide/gamepad-2.svg';
 import scanIcon from './assets/lucide/folder-search.svg';
@@ -255,6 +255,24 @@ export function BrowseButton({
     </button>
   );
 }
+export function PathInput({
+  browseLabel,
+  onBrowse,
+  ...input
+}: InputHTMLAttributes<HTMLInputElement> & {
+  browseLabel: string;
+  onBrowse: () => void;
+}) {
+  return (
+    <div className="path-input">
+      <input {...input} />
+      <BrowseButton disabled={input.disabled} onClick={onBrowse}>
+        {browseLabel}
+      </BrowseButton>
+    </div>
+  );
+}
+
 export function CodeBlock({ children }: { children: ReactNode }) {
   return (
     <div className="code-scroll-shell">

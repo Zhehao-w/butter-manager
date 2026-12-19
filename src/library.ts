@@ -109,3 +109,5 @@ export function updateHint(incoming: string, installed: string) {
   }
   return '';
 }
+
+export const optional = (value: string) => value.trim() || null;

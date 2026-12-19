@@ -1,6 +1,7 @@
 import {
   associate,
   importLaunch,
+  importQsp,
   inheritedLaunch,
   initialSelection,
   leaf,
@@ -42,7 +43,7 @@ import { ProgressBar } from './ProgressBar';
 import { ImportDuplicateDialog } from './ImportDuplicateDialog';
 import { ImportHistory, isImportRecord } from './ImportHistory';
 import { ImportPlanReview } from './ImportPlanReview';
-import { isQspFile, localQsp, qspConfig, suggestedPlayer } from './qsp';
+import { isQspFile, suggestedPlayer } from './qsp';
 import type {
   Game,
   ImportMatch,
@@ -386,7 +387,13 @@ export function ImportPage({
             next[c.install_path].engine === 'Unknown' &&
             c.engine !== 'Unknown'
           )
-            next[c.install_path] = { ...next[c.install_path], engine: c.engine };
+            next[c.install_path] = {
+              ...next[c.install_path],
+              engine: c.engine,
+              ...(!next[c.install_path].strategyManual && c.engine === 'RPG Developer Bakin'
+                ? { mtool_strategy: 'BAKIN' as const }
+                : {}),
+            };
         }
         return next;
       });
@@ -1170,19 +1177,14 @@ export function ImportPage({
                                 update(
                                   source,
                                   engine === 'QSP'
-                                    ? {
-                                        engine: 'QSP',
+                                    ? { ...importQsp(choice, candidate), engine_override: true }
+                                    : {
+                                        ...choice.beforeQsp,
+                                        beforeQsp: undefined,
+                                        engine,
                                         engine_override: true,
-                                        mtool: false,
-                                        external_player:
-                                          choice.external_player ??
-                                          (candidate ? qspConfig(candidate) : null) ??
-                                          localQsp(),
-                                        executable: choice.external_player
-                                          ? choice.executable
-                                          : (candidate ? suggestedPlayer(candidate) : null) || '',
-                                      }
-                                    : { engine, engine_override: true, external_player: null },
+                                        external_player: null,
+                                      },
                                 )
                               }
                             />
@@ -1247,12 +1249,7 @@ export function ImportPage({
                                   const file = await api.chooseLaunchFile(source);
                                   if (!file) return;
                                   if (isQspFile(file)) {
-                                    update(source, {
-                                      engine: 'QSP',
-                                      executable: candidate?.qsp?.recommended_player || '',
-                                      external_player: localQsp(file),
-                                      mtool: false,
-                                    });
+                                    update(source, importQsp(choice, candidate, file));
                                     return;
                                   }
                                   const exe = launchFileKind(file) === 'exe';
@@ -1266,7 +1263,9 @@ export function ImportPage({
                                     executable: file,
                                     engine,
                                     ...(!exe ? { mtool: false } : {}),
-                                    ...(!choice.engine_override && engine !== choice.engine
+                                    ...(!choice.strategyManual &&
+                                    !choice.engine_override &&
+                                    engine !== choice.engine
                                       ? {
                                           mtool_strategy:
                                             engine === 'RPG Developer Bakin' ? 'BAKIN' : 'INJECT',
@@ -1296,6 +1295,7 @@ export function ImportPage({
                               onChange={(value) =>
                                 update(source, {
                                   mtool_strategy: value,
+                                  strategyManual: true,
                                   ...(value === 'BAKIN' ? { working_directory: '.' } : {}),
                                 })
                               }
@@ -1316,7 +1316,9 @@ export function ImportPage({
                           <details className="import-launch-update">
                             <summary>更新启动配置</summary>
                             <p className="muted">
-                              默认继承旧配置；新版目录或游戏位数改变时，可在此调整。
+                              {choice.engine === 'RPG Developer Bakin' && toolLaunch
+                                ? '优先推荐 Bakin 专用启动，其他配置默认继承旧版。'
+                                : '默认继承旧配置；新版目录或游戏位数改变时，可在此调整。'}
                             </p>
                             <div className="form-grid">
                               <div className="import-working-directory">
@@ -1368,7 +1370,9 @@ export function ImportPage({
                             </div>
                             <button
                               disabled={disabled}
-                              onClick={() => update(source, inheritedLaunch)}
+                              onClick={() =>
+                                update(source, { ...inheritedLaunch, strategyManual: true })
+                              }
                             >
                               恢复继承旧配置
                             </button>

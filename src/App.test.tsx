@@ -1587,9 +1587,19 @@ describe('iteration interactions', () => {
       ),
     );
   });
-  it.each(['DIRECT', 'MTOOL'])(
+  it.each(['DIRECT', 'MTOOL'] as const)(
     'does not claim QSP files were detected after an unsaved QSP choice followed by %s',
     async (mode) => {
+      vi.mocked(api.games).mockResolvedValue([
+        {
+          ...game,
+          engine: 'Unity',
+          launch_type: mode,
+          working_directory: 'custom',
+          mtool_target_exe: mode === 'MTOOL' ? 'Other.exe' : null,
+          mtool_loader: 'loaders/custom.dll',
+        },
+      ]);
       const detail = await openDetail();
       showDetailTab('启动配置');
       const launchMode = within(detail).getByRole('combobox', { name: '启动方式' });
@@ -1599,6 +1609,10 @@ describe('iteration interactions', () => {
       fireEvent.change(launchMode, { target: { value: mode } });
       expect(within(detail).queryByText(/目录中发现 .qsp 文件/)).toBeNull();
       expect(within(detail).queryByRole('button', { name: '使用 QSP 启动' })).toBeNull();
+      expect(within(detail).getByRole('button', { name: '保存资料' })).toHaveProperty(
+        'disabled',
+        true,
+      );
       expect(api.startGameAnalysis).not.toHaveBeenCalled();
       expect(api.choosePlayerFile).not.toHaveBeenCalled();
       expect(api.saveGame).not.toHaveBeenCalled();

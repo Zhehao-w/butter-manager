@@ -15,6 +15,19 @@ export const qspConfig = (candidate: ScanCandidate): ExternalPlayer | null =>
           : null,
       )
     : null;
+export function qspLaunch(
+  candidate?: ScanCandidate | null,
+  file?: string,
+  fallback?: string | null,
+) {
+  return {
+    player:
+      candidate?.qsp?.recommended_player ??
+      (!file && launchFileKind(fallback ?? null) === 'exe' ? fallback : null) ??
+      null,
+    config: file ? localQsp(file) : (candidate && qspConfig(candidate)) || localQsp(),
+  };
+}
 export function suggestedPlayer(candidate: ScanCandidate): string | null {
   if (candidate.qsp) return candidate.qsp.recommended_player;
   const [first, second] = candidate.executables;

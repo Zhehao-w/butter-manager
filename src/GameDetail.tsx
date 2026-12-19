@@ -44,7 +44,7 @@ import { RenpyAppdataCleanup } from './RenpyAppdataCleanup';
 import { appendTag, TagEditor } from './LibraryOrganization';
 import { useWindowCloseGuard } from './windowClose';
 import { PlayBadge, LaunchBadge, PlayStatusControl } from './gameStatus';
-import { isQspFile, localQsp, qspConfig } from './qsp';
+import { isQspFile, localQsp, qspLaunch } from './qsp';
 
 const lines = (text: string) =>
   text
@@ -163,10 +163,13 @@ export function GameDetail({
     mtool_strategy: game.mtool_strategy ?? 'INJECT',
     launch_arguments: game.launch_arguments ?? '',
   });
+  const beforeQsp = useRef<GameEdit | null>(null);
+  const beforeTyping = useRef<GameEdit | null>(null);
   const previousGame = useRef(game);
   useEffect(() => {
     const before = previousGame.current;
     previousGame.current = game;
+    if (beforeQsp.current) beforeQsp.current = mergeDetailDraft(beforeQsp.current, before, game);
     setDraft((current) => mergeDetailDraft(current, before, game));
   }, [game]);
   const [tagInput, setTagInput] = useState('');
@@ -361,6 +364,7 @@ export function GameDetail({
   function useAnalysisConfiguration() {
     const next = recommendation;
     if (!next) return;
+    beforeQsp.current = null;
     setDraft((current) => ({
       ...current,
       ...next,
@@ -473,6 +477,7 @@ export function GameDetail({
         baseline: game,
         ...(status ? { play_status: status } : {}),
       });
+      beforeQsp.current = null;
       setDraft({ ...saved });
       setTagInput('');
       setAliases(saved.aliases.join('\n'));
@@ -507,24 +512,42 @@ export function GameDetail({
     busy: busy || launching || !!pendingStatus.current,
     save: saveGame,
   });
-  function useQsp() {
-    setDraft((current) => ({
-      ...current,
+  // Keep mode-specific fields out of the persisted payload. Only QSP changes the engine.
+  function selectQsp(file?: string, previous = draft) {
+    if (draft.launch_type === 'EXTERNAL_PLAYER') return;
+    beforeQsp.current = previous;
+    const { player, config } = qspLaunch(analysis, file, draft.main_executable);
+    setDraft({
+      ...draft,
       engine: 'QSP',
       launch_type: 'EXTERNAL_PLAYER',
-      main_executable:
-        (current.launch_type === 'EXTERNAL_PLAYER' ? current.main_executable : null) ||
-        analysis?.qsp?.recommended_player ||
-        (launchFileKind(current.main_executable) === 'exe' ? current.main_executable : null),
-      external_player:
-        current.external_player ??
-        (isQspFile(current.main_executable) ? localQsp(current.main_executable) : null) ??
-        (analysis ? qspConfig(analysis) : null) ??
-        localQsp(),
+      main_executable: player,
+      external_player: config,
       working_directory: '.',
       mtool_target_exe: null,
       mtool_loader: null,
-    }));
+    });
+    setDebugText('');
+  }
+  function selectMode(mode: GameEdit['launch_type'], engine?: string) {
+    if (mode === 'EXTERNAL_PLAYER') return selectQsp();
+    const previous = draft.launch_type === 'EXTERNAL_PLAYER' ? beforeQsp.current : null;
+    const base = previous
+      ? { ...draft, ...launchConfiguration(previous), engine: previous.engine }
+      : draft;
+    setDraft({
+      ...base,
+      engine: engine ?? base.engine,
+      launch_type: mode,
+      external_player: null,
+      ...(base.launch_type === mode
+        ? {}
+        : {
+            mtool_target_exe: mode === 'MTOOL' ? base.main_executable : null,
+            working_directory: mode === 'MTOOL' ? '.' : launchFileParent(base.main_executable),
+          }),
+    });
+    beforeQsp.current = null;
     setDebugText('');
   }
   return (
@@ -779,7 +802,9 @@ export function GameDetail({
                   <EngineSelect
                     value={draft.engine}
                     onChange={(engine) => {
-                      if (engine === 'QSP') useQsp();
+                      if (engine === 'QSP') selectQsp();
+                      else if (draft.launch_type === 'EXTERNAL_PLAYER')
+                        selectMode(beforeQsp.current?.launch_type ?? 'DIRECT', engine);
                       else field('engine', engine);
                     }}
                   />
@@ -833,7 +858,7 @@ export function GameDetail({
               {!!analysis?.qsp?.game_files.length && draft.launch_type !== 'EXTERNAL_PLAYER' && (
                 <div className="qsp-detection-hint">
                   <span className="muted">目录中发现 .qsp 文件，可选择 QSP 启动。</span>
-                  <button type="button" onClick={useQsp}>
+                  <button type="button" onClick={() => selectQsp()}>
                     使用 QSP 启动
                   </button>
                 </div>
@@ -844,20 +869,7 @@ export function GameDetail({
                   <select
                     value={draft.launch_type}
                     onChange={(event) => {
-                      const mode = event.target.value as GameEdit['launch_type'];
-                      if (mode === 'EXTERNAL_PLAYER') {
-                        useQsp();
-                        return;
-                      }
-                      setDraft((current) => ({
-                        ...current,
-                        launch_type: mode,
-                        mtool_target_exe: mode === 'MTOOL' ? current.main_executable : null,
-                        working_directory:
-                          mode === 'MTOOL' ? '.' : launchFileParent(current.main_executable),
-                        external_player: null,
-                      }));
-                      setDebugText('');
+                      selectMode(event.target.value as GameEdit['launch_type']);
                     }}
                   >
                     <option value="DIRECT">直接启动 / 默认应用</option>
@@ -883,17 +895,13 @@ export function GameDetail({
                     启动文件（相对游戏目录）
                     <div className="path-input">
                       <input
+                        onFocus={() => {
+                          beforeTyping.current = draft;
+                        }}
                         onBlur={(event) => {
                           const file = optional(event.target.value);
-                          if (isQspFile(file))
-                            setDraft((current) => ({
-                              ...current,
-                              engine: 'QSP',
-                              launch_type: 'EXTERNAL_PLAYER',
-                              main_executable: null,
-                              external_player: localQsp(file),
-                              working_directory: '.',
-                            }));
+                          if (file && isQspFile(file))
+                            selectQsp(file, beforeTyping.current ?? draft);
                           else if (file && launchFileKind(file) !== 'exe')
                             field('launch_type', 'DIRECT');
                         }}
@@ -912,14 +920,7 @@ export function GameDetail({
                             const exe = await api.chooseLaunchFile(game.install_path);
                             if (exe) {
                               if (isQspFile(exe)) {
-                                setDraft((current) => ({
-                                  ...current,
-                                  engine: 'QSP',
-                                  launch_type: 'EXTERNAL_PLAYER',
-                                  main_executable: analysis?.qsp?.recommended_player || null,
-                                  external_player: localQsp(exe),
-                                  working_directory: '.',
-                                }));
+                                selectQsp(exe);
                                 return;
                               }
                               field('main_executable', exe);
@@ -1189,6 +1190,7 @@ export function GameDetail({
           onRemoved={onRemoved}
           onDeleted={onDeleted}
           onRelocated={(saved) => {
+            beforeQsp.current = null;
             setDraft({ ...saved });
             setAliases(saved.aliases.join('\n'));
             setSaves(saved.save_paths.join('\n'));

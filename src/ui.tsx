@@ -266,7 +266,7 @@ export function PathInput({
   return (
     <div className="path-input">
       <input {...input} />
-      <BrowseButton disabled={input.disabled} onClick={onBrowse}>
+      <BrowseButton disabled={input.disabled || input.readOnly} onClick={onBrowse}>
         {browseLabel}
       </BrowseButton>
     </div>

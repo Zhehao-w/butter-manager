@@ -71,16 +71,11 @@
 .import-working-directory {
   min-width: 0;
 }
-.import-working-directory-input {
-  display: flex;
+.import-working-directory .path-input {
   gap: 8px;
   margin-top: 6px;
 }
-.import-working-directory-input input {
-  min-width: 0;
-  flex: 1;
-}
-.import-working-directory-input button {
+.import-working-directory .path-input button {
   flex: none;
 }
 .import-choice-summary {

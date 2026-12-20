@@ -1,6 +1,7 @@
 import { useExitMotion } from './motion';
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { SaveFieldList } from './SaveFieldList';
+import { SaveComparison } from './SaveComparison';
 import { api } from './api';
 import { SaveSuccessMark, useDelayedBusy, useNotifications } from './notifications';
 import { Icon, Modal, SearchField } from './ui';
@@ -14,7 +15,6 @@ import type {
   SaveValue,
 } from './saveEditorTypes';
 
-const rowHeight = 56;
 const signatureLabels = {
   local: '本机可信',
   foreign: '外来有效',
@@ -94,11 +94,22 @@ export function SaveEditor({
   const externalSlots = useRef<SaveCatalog['slots']>([]);
   const alive = useRef(true);
   const active = useRef(false);
-  const viewport = useRef<HTMLDivElement>(null);
+  const [comparing, setComparing] = useState(false);
   function clearDrafts() {
     setDrafts({});
     setOnlyModified(false);
   }
+  const readSlot = useCallback(
+    (id: string) => {
+      const knownPassword = passwords.current.get(id);
+      return api.readEditableSave(
+        game.id,
+        id,
+        ...(knownPassword === undefined ? [] : [knownPassword]),
+      );
+    },
+    [game.id],
+  );
   async function load(id: string) {
     setPassword('');
     clearDrafts();
@@ -109,12 +120,7 @@ export function SaveEditor({
     setSlotId(id);
     setDocument(null);
     if (!id) return;
-    const knownPassword = passwords.current.get(id);
-    const next = await api.readEditableSave(
-      game.id,
-      id,
-      ...(knownPassword === undefined ? [] : [knownPassword]),
-    );
+    const next = await readSlot(id);
     if (!alive.current) return;
     setDocument(next);
     if (next.slot.format === 'RenPy') lastNormalSlot.current = next.slot.id;
@@ -238,7 +244,7 @@ export function SaveEditor({
   }
   useWindowCloseGuard({
     dirty,
-    busy: busy || !!valueEditor || !!pendingTrust,
+    busy: busy || comparing || !!valueEditor || !!pendingTrust,
     save: async () => {
       if (needsSourceConfirmation()) {
         throw new Error('请先在存档编辑器中确认来源并保存，再关闭窗口。');
@@ -276,6 +282,9 @@ export function SaveEditor({
       setNotice('已重新签名为本机存档，内容未修改。签名不保证不同游戏版本的兼容性。');
     });
   }
+  const comparisonSlots = catalog.slots.filter(
+    (slot) => slot.id !== slotId && slot.format === document?.slot.format,
+  );
   const renpy = document?.slot.format === 'RenPy' || document?.slot.format === 'Persistent';
   const tabs = useMemo(
     () =>
@@ -355,18 +364,6 @@ export function SaveEditor({
       return (saved + draft).includes(needle);
     });
   }, [document, fieldsById, visibleFields, category, needle, onlyModified, fieldSearch, drafts]);
-  const virtual = useVirtualizer({
-    count: fields.length,
-    getScrollElement: () => viewport.current,
-    estimateSize: () => rowHeight,
-    overscan: 8,
-    enabled: fields.length > 80,
-    getItemKey: (index) => fields[index].id,
-  });
-  useEffect(() => {
-    if (viewport.current) viewport.current.scrollTop = 0;
-    virtual.measure();
-  }, [category, search, onlyModified, document, virtual]);
   function row(field: SaveField) {
     const changed = field.id in drafts;
     const value = changed ? drafts[field.id] : field.value;
@@ -527,6 +524,17 @@ export function SaveEditor({
               </option>
             ))}
           </select>
+          <button
+            disabled={busy || !document || document.password_required || !comparisonSlots.length}
+            title={
+              !comparisonSlots.length
+                ? '需要同一游戏的两个同格式存档'
+                : '比较已读取的值，不包含未保存的修改'
+            }
+            onClick={() => setComparing(true)}
+          >
+            对比存档
+          </button>
           <button disabled={busy} onClick={() => guarded(() => void run(refresh))}>
             刷新
           </button>
@@ -650,33 +658,13 @@ export function SaveEditor({
                 只看已修改
               </button>
             </div>
-            <div
-              className="save-editor-fields"
-              ref={viewport}
-              role="region"
-              aria-label="存档字段"
-              style={{ '--save-editor-row-height': `${rowHeight}px` } as CSSProperties}
+            <SaveFieldList
+              fields={fields}
+              label="存档字段"
+              getKey={(field) => field.id}
+              row={row}
+              resetKey={JSON.stringify([category, search, onlyModified, document.revision, slotId])}
             >
-              {fields.length > 80 ? (
-                <div style={{ height: virtual.getTotalSize(), position: 'relative' }}>
-                  {virtual.getVirtualItems().map((item) => (
-                    <div
-                      key={item.key}
-                      style={{
-                        position: 'absolute',
-                        width: '100%',
-                        top: 0,
-                        transform: `translateY(${item.start}px)`,
-                        height: item.size,
-                      }}
-                    >
-                      {row(fields[item.index])}
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                fields.map(row)
-              )}
               {!fields.length && (
                 <p className="muted save-editor-empty">
                   {search.trim()
@@ -686,10 +674,18 @@ export function SaveEditor({
                       : '此页暂无可显示的字段。'}
                 </p>
               )}
-            </div>
+            </SaveFieldList>
           </>
         )}
       </Modal>
+      {comparing && document && (
+        <SaveComparison
+          current={document}
+          slots={comparisonSlots}
+          readSlot={readSlot}
+          onClose={() => setComparing(false)}
+        />
+      )}
       {valueEditor && (
         <SaveValueEditor
           field={valueEditor}

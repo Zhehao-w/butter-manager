@@ -1407,7 +1407,7 @@ export default function App() {
                                 <div className="game-status-line">
                                   {libraryStatus(g)}
                                   <PathBadge check={pathChecks[g.id]} />
-                                  <GameTags tags={g.tags} />
+                                  <GameTags tags={g.tags} autoIds={g.auto_tag_ids} />
                                 </div>
                               </div>
                             </div>
@@ -1529,7 +1529,7 @@ export default function App() {
                                 <span>
                                   {g.engine === 'Unknown' ? '引擎未识别' : engineLabel(g.engine)}
                                 </span>
-                                <GameTags tags={g.tags} />
+                                <GameTags tags={g.tags} autoIds={g.auto_tag_ids} />
                               </span>
                               <span className="card-last-played">
                                 <Icon name="clock" size={14} />

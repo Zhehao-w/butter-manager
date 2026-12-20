@@ -69,7 +69,10 @@ export function CandidateRow({
           />
           <strong title={candidate.suggested_title}>{title}</strong>
           {candidate.folder_tags && (
-            <GameTags tags={registeredGame?.tags ?? candidate.folder_tags.tags} />
+            <GameTags
+              tags={registeredGame?.tags ?? candidate.folder_tags.tags}
+              autoIds={registeredGame?.auto_tag_ids}
+            />
           )}
         </label>
         <span className="muted">

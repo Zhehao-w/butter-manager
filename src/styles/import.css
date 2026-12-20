@@ -651,17 +651,11 @@
   min-height: 28px;
   padding: 3px 8px;
   font-size: 12px;
-  color: #355c8a;
-}
-.import-settings-panel .tag-editor-selected .game-tag:has(.auto-tag-mark) {
-  background: #f3edf9;
-  border-color: #e3d7f2;
-  color: #654688;
 }
 .import-settings-panel .game-tag .auto-tag-mark {
   flex: none;
   padding-right: 5px;
-  border-right: 1px solid #d9c6eb;
+  border-right: 1px solid color-mix(in srgb, currentColor 25%, transparent);
   font-size: 11px;
 }
 .import-settings-panel .tag-editor-options {

@@ -181,13 +181,29 @@ export function LibraryBatchActions({
   );
 }
 
-export function GameTags({ tags }: { tags: (LibraryTag | string)[] }) {
+// Import drafts use normalized names until new tags have persistent IDs.
+type TagSource = { automatic?: Set<string>; autoIds?: string[] };
+
+function tagTone(tag: LibraryTag | string, source: TagSource) {
+  const name = tagKey(typeof tag === 'string' ? tag : tag.name);
+  if (typeof tag !== 'string' && !source.automatic?.has(name) && !source.autoIds?.includes(tag.id))
+    return undefined;
+  if (name.endsWith('补丁')) return 'patch';
+  if (name === 'dlc') return 'dlc';
+  if (name === '后日谈') return 'story';
+  if (name.startsWith('全cg')) return 'cg';
+  if (name.startsWith('全回想')) return 'replay';
+  if (/中文|汉化|翻|官中/.test(name)) return 'translation';
+  return 'edition';
+}
+
+export function GameTags({ tags, ...source }: { tags: (LibraryTag | string)[] } & TagSource) {
   if (!tags.length) return null;
   const names = tags.map((tag) => (typeof tag === 'string' ? tag : tag.name));
   return (
     <span className="game-tags" title={names.join(' · ')}>
-      {names.slice(0, 2).map((name) => (
-        <span className="game-tag" key={name}>
+      {names.slice(0, 2).map((name, index) => (
+        <span className="game-tag" data-tone={tagTone(tags[index], source)} key={name}>
           {name}
         </span>
       ))}
@@ -205,6 +221,7 @@ export function TagEditor({
   onManageTags,
   disabled,
   automatic,
+  autoIds,
 }: {
   tags: LibraryTag[];
   available: LibraryTag[];
@@ -213,8 +230,7 @@ export function TagEditor({
   onChange: (tags: LibraryTag[]) => void;
   onManageTags?: () => void;
   disabled?: boolean;
-  automatic?: Set<string>;
-}) {
+} & TagSource) {
   const selectedKeys = new Set(tags.map((tag) => tagKey(tag.name)));
   const options = available.filter((tag) => !selectedKeys.has(tagKey(tag.name)));
   const add = () => {
@@ -230,6 +246,7 @@ export function TagEditor({
           <button
             type="button"
             className="game-tag"
+            data-tone={tagTone(tag, { automatic, autoIds })}
             key={tagKey(tag.name)}
             title={`移除标签 ${tag.name}`}
             aria-label={`移除标签 ${tag.name}`}

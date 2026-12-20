@@ -134,7 +134,7 @@
   border: 1px solid #dce8f8;
   border-radius: 6px;
   background: #f1f6fd;
-  color: #6785af;
+  color: #355c8a;
   font-size: 11px;
   line-height: 16px;
   white-space: nowrap;
@@ -144,8 +144,41 @@
 .game-tags > .game-tag {
   display: block;
   border: 0;
-  background: #f3edf9;
-  color: #6d4f89;
+}
+.tag-editor-selected .game-tag[data-tone]:hover:not(:disabled) {
+  background-color: color-mix(in srgb, currentColor 16%, white);
+  border-color: currentColor;
+}
+.game-tag[data-tone] {
+  border-color: color-mix(in srgb, currentColor 18%, transparent);
+}
+.game-tag[data-tone='edition'] {
+  background: #fcebf2;
+  color: #90365d;
+}
+.game-tag[data-tone='patch'] {
+  background: #ffefdf;
+  color: #934617;
+}
+.game-tag[data-tone='dlc'] {
+  background: #f1eaff;
+  color: #68409b;
+}
+.game-tag[data-tone='story'] {
+  background: #fce9e6;
+  color: #9a3d35;
+}
+.game-tag[data-tone='cg'] {
+  background: #e0f5ec;
+  color: #206449;
+}
+.game-tag[data-tone='replay'] {
+  background: #fff4ce;
+  color: #795710;
+}
+.game-tag[data-tone='translation'] {
+  background: #edf4da;
+  color: #4e651e;
 }
 .game-tags > .tag-overflow {
   flex: none;

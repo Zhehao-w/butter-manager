@@ -268,7 +268,7 @@ export function ImportCandidateCard({
           onChange={(e) => onSelect(e.target.checked)}
         />
         <strong title={choice.title}>{choice.title}</strong>
-        <GameTags tags={tags} />
+        <GameTags tags={tags} automatic={automatic} />
         <span className="mode" data-import-status={importStatus}>
           {importStatusLabels[importStatus]}
         </span>

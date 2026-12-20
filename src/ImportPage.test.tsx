@@ -2120,14 +2120,17 @@ it('previews automatic tags and a clean editable title without renaming the orig
   renderNewImport({ libraryTags: [{ id: 'a', name: '剧情向' }] });
   await expandSettings();
   const editor = screen.getByRole('group', { name: '游戏标签' });
-  expect(within(editor).getByText('全CG')).toBeTruthy();
+  expect(within(editor).getByText('全CG').closest('button')?.dataset.tone).toBe('cg');
+  expect(within(editor).getByText('去码补丁').closest('button')?.dataset.tone).toBe('patch');
   fireEvent.click(within(editor).getByRole('button', { name: '移除标签 去码补丁' }));
   fireEvent.click(within(editor).getByRole('button', { name: '剧情向' }));
   fireEvent.change(within(editor).getByRole('textbox', { name: '新标签' }), {
     target: { value: '喜爱' },
   });
   fireEvent.click(within(editor).getByRole('button', { name: '添加' }));
-  expect(within(editor).getByRole('button', { name: '移除标签 喜爱' })).toBeTruthy();
+  expect(
+    within(editor).getByRole('button', { name: '移除标签 喜爱' }).dataset.tone,
+  ).toBeUndefined();
   const input = screen.getByRole('textbox', { name: '游戏名称' });
   expect(input).toHaveProperty('value', 'Game v1.2');
   expect(screen.getByRole('textbox', { name: '目标文件夹' })).toHaveProperty('value', folder);

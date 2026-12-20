@@ -26,7 +26,8 @@ fn main() -> Result<()> {
             launch_arguments: String::new(), version_source: String::new(), launch_type: String::new(), external_player: None,
             mtool_loader: None, created_at: String::new(), updated_at: String::new(),
             last_launched_at: None, play_status: PlayStatus::Unplayed, favorite: false,
-            tags: vec![], aliases: vec![], save_paths: vec![],
+            tags: vec![], auto_tag_ids: vec![], ignored_folder_tags: vec![],
+            aliases: vec![], save_paths: vec![],
         }))?.collect::<std::result::Result<Vec<_>,_>>()?;
     for game in &mut games {
         for (table, column, values) in [

@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { compareSaves } from './saveDifferences';
 import { SaveEditor } from './SaveEditor';
 import { WindowCloseGuards } from './windowClose';
 import type { ContextType } from 'react';
@@ -773,4 +774,139 @@ it('keeps mixed newlines in text edits and lets a single field be restored', asy
       { id: '说明', value: original + '!' },
     ]),
   );
+});
+
+describe('read-only slot comparison', () => {
+  it('matches unique paths across reordered IDs, ignoring unsafe numbers, containers and ambiguous keys', () => {
+    const left = doc();
+    const right = doc('two');
+    left.fields.push(
+      field('a', 0.1, 'number'),
+      field('b', 1, 'number'),
+      field('重复', 1, 'number'),
+      field('重复', 2, 'number'),
+      field('big', Number.MAX_SAFE_INTEGER + 1, 'number'),
+      field('Set', null, 'container'),
+    );
+    right.fields = [
+      field('重复', 9, 'number'),
+      field('big', 0, 'number'),
+      field('Set', true, 'boolean'),
+      { ...field('a', 0.3, 'number'), id: 'b' },
+      { ...field('b', 1, 'number'), id: 'a' },
+      field('extra', 1, 'number'),
+    ];
+    expect(compareSaves(left, right)).toMatchObject({
+      matched: 2,
+      changes: [{ before: { id: 'a' }, after: { id: 'b' }, delta: 0.2 }],
+    });
+    expect(compareSaves(right, left).changes).toHaveLength(1);
+  });
+  it.each([
+    [10000.1, 10000.3, 0.2],
+    [1000000.1, 1000000.3, 0.2],
+    [1000000, 1000000.0000000001, 1e-10],
+    [1e-12, 1.01e-12, 1e-14],
+    [0, Number.MIN_VALUE, Number.MIN_VALUE],
+  ])('uses the displayed decimal difference between %s and %s', (a, b, expected) => {
+    const left = { ...doc(), fields: [field('金钱', a, 'number')] };
+    const right = { ...doc('two'), fields: [field('金钱', b, 'number')] };
+    expect(compareSaves(left, right).changes[0].delta).toBe(expected);
+    expect(compareSaves(right, left).changes[0].delta).toBe(-expected);
+  });
+  it('keeps exact decimal matches when narrowing large values by amount', async () => {
+    const left = doc();
+    const right = doc('two');
+    left.fields[0].value = 1000000.1;
+    right.fields[0].value = 1000000.3;
+    left.fields.push(field('经验', 1000000.1, 'number'));
+    right.fields.push(field('经验', 1000000.3000000002, 'number'));
+    vi.mocked(api.readEditableSave).mockResolvedValueOnce(left).mockResolvedValueOnce(right);
+    render(<SaveEditor game={game} onClose={vi.fn()} />);
+    await screen.findByLabelText('金钱');
+    fireEvent.click(screen.getByRole('button', { name: '对比存档' }));
+    const modal = within(await screen.findByRole('dialog', { name: '对比存档' }));
+    const list = within(await modal.findByRole('region', { name: '存档差异' }));
+    const click = (name: string) => fireEvent.click(modal.getByRole('button', { name }));
+    expect(list.getByText('经验')).toBeTruthy();
+    click('变化量');
+    fireEvent.change(modal.getByLabelText('数值变化量'), { target: { value: '0.2' } });
+    expect(list.getByText('+0.2')).toBeTruthy();
+    click('限定当前结果');
+    click('全部变化');
+    expect(list.getByText('金钱')).toBeTruthy();
+    expect(list.queryByText('经验')).toBeNull();
+  });
+  it('filters saved values in either direction and keeps unsaved edits intact', async () => {
+    const other = doc('two');
+    other.fields[0].value = 105;
+    other.fields[2].value = true;
+    vi.mocked(api.readEditableSave).mockResolvedValueOnce(doc()).mockResolvedValueOnce(other);
+    render(<SaveEditor game={game} onClose={vi.fn()} />);
+    fireEvent.change(await screen.findByLabelText('金钱'), { target: { value: '42' } });
+    fireEvent.click(screen.getByRole('button', { name: '对比存档' }));
+    const modal = within(await screen.findByRole('dialog', { name: '对比存档' }));
+    const list = within(await modal.findByRole('region', { name: '存档差异' }));
+    const click = (name: string) => fireEvent.click(modal.getByRole('button', { name }));
+    expect(list.getByText('+100')).toBeTruthy();
+    expect(list.getByText('true')).toBeTruthy();
+    expect(list.queryByText('姓名')).toBeNull();
+    click('增加');
+    expect(list.queryByText('true')).toBeNull();
+    click('限定当前结果');
+    click('全部变化');
+    expect(list.queryByText('true')).toBeNull();
+    click('取消限定 (1)');
+    expect(list.getByText('true')).toBeTruthy();
+    click('增加');
+    click('交换对比方向');
+    expect(list.queryByText('金钱')).toBeNull();
+    click('减少');
+    expect(list.getByText('-100')).toBeTruthy();
+    click('变化量');
+    const amount = modal.getByLabelText('数值变化量');
+    fireEvent.change(amount, { target: { value: '-10' } });
+    expect(list.queryByText('金钱')).toBeNull();
+    fireEvent.change(amount, { target: { value: '-100' } });
+    expect(list.getByText('金钱')).toBeTruthy();
+    click('指定值');
+    fireEvent.change(modal.getByLabelText('原值'), { target: { value: '105' } });
+    fireEvent.change(modal.getByLabelText('目标值'), { target: { value: '5' } });
+    expect(list.getByText('金钱')).toBeTruthy();
+    fireEvent.change(modal.getByLabelText('搜索差异'), { target: { value: '旗标' } });
+    expect(list.queryByText('金钱')).toBeNull();
+    click('返回编辑器');
+    expect(screen.getByLabelText('金钱')).toHaveProperty('value', '42');
+    expect(api.readEditableSave).toHaveBeenCalledTimes(2);
+    expect(api.applySaveEdits).not.toHaveBeenCalled();
+    expect(api.resignRenpySave).not.toHaveBeenCalled();
+  });
+  it('ignores stale reads and never shows results for locked, failed or incompatible slots', async () => {
+    const foreign = renpyDoc('other');
+    vi.mocked(api.listEditableSaves).mockResolvedValue({
+      detected_locations: [],
+      warnings: [],
+      slots: [doc().slot, doc('two').slot, doc('three').slot, foreign.slot],
+    });
+    let finish!: (value: SaveDocument) => void;
+    vi.mocked(api.readEditableSave)
+      .mockResolvedValueOnce(doc())
+      .mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
+      .mockResolvedValueOnce({ ...doc('three'), password_required: true })
+      .mockRejectedValueOnce(new Error('读取失败'))
+      .mockResolvedValueOnce(doc('three'));
+    render(<SaveEditor game={game} onClose={vi.fn()} />);
+    await screen.findByLabelText('金钱');
+    fireEvent.click(screen.getByRole('button', { name: '对比存档' }));
+    const select = screen.getByLabelText('对比槽位');
+    expect(within(select).getAllByRole('option')).toHaveLength(2);
+    fireEvent.change(select, { target: { value: 'three' } });
+    await screen.findByText(/请先在编辑器中解锁/);
+    await act(async () => finish(doc('two')));
+    expect(screen.queryByRole('region', { name: '存档差异' })).toBeNull();
+    fireEvent.change(select, { target: { value: 'two' } });
+    await screen.findByText(/读取失败/);
+    fireEvent.change(select, { target: { value: 'three' } });
+    await screen.findByText('共有简单字段的值相同。');
+  });
 });

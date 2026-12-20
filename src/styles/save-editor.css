@@ -184,6 +184,7 @@ button.save-editor-entry:active:not(:disabled) {
   border-color: transparent;
   background: transparent;
 }
+.save-editor-tabs button[aria-pressed='true'],
 .save-editor-tabs button[aria-selected='true'] {
   background: white;
   border-color: #bcd4ff;
@@ -372,4 +373,56 @@ button.save-editor-entry:active:not(:disabled) {
   .save-editor-field {
     transition: background-color 180ms ease;
   }
+}
+
+.save-diff .save-editor-toolbar {
+  font-size: 13px;
+}
+.save-diff-current {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+.save-diff .save-editor-filters {
+  margin: 14px 0;
+}
+.save-diff .save-editor-filters > input {
+  width: 86px;
+  height: 34px;
+  padding: 5px 9px;
+}
+.save-diff .save-editor-filters > input[aria-invalid='true'] {
+  border-color: #c5396b;
+}
+.save-diff .save-diff-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) repeat(2, minmax(0, 1fr)) minmax(0, 0.7fr);
+  gap: 12px;
+  padding-inline: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.save-diff-heading {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.save-diff-current,
+.save-diff-columns > span,
+.save-diff-columns strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.save-diff .save-editor-field:hover {
+  background-color: #f0f6ff;
+}
+.save-diff .increase {
+  color: #117a66;
+}
+.save-diff .decrease {
+  color: #b44168;
+}
+
+.save-diff .save-editor-filters .search {
+  min-width: min(134px, 100%);
 }

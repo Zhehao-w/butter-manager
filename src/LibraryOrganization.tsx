@@ -181,13 +181,14 @@ export function LibraryBatchActions({
   );
 }
 
-export function GameTags({ tags }: { tags: LibraryTag[] }) {
+export function GameTags({ tags }: { tags: (LibraryTag | string)[] }) {
   if (!tags.length) return null;
+  const names = tags.map((tag) => (typeof tag === 'string' ? tag : tag.name));
   return (
-    <span className="game-tags" title={tags.map((tag) => tag.name).join(' · ')}>
-      {tags.slice(0, 2).map((tag) => (
-        <span className="game-tag" key={tag.id || tag.name}>
-          {tag.name}
+    <span className="game-tags" title={names.join(' · ')}>
+      {names.slice(0, 2).map((name) => (
+        <span className="game-tag" key={name}>
+          {name}
         </span>
       ))}
       {tags.length > 2 && <span className="game-tag tag-overflow">+{tags.length - 2}</span>}

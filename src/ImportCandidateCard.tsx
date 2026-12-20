@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { GameTags } from './LibraryOrganization';
 import { api } from './api';
 import {
   importLaunch,
@@ -257,6 +258,7 @@ export function ImportCandidateCard({
           onChange={(e) => onSelect(e.target.checked)}
         />
         <strong title={choice.title}>{choice.title}</strong>
+        {candidate.folder_tags && <GameTags tags={candidate.folder_tags.tags} />}
         <span className="mode" data-import-status={importStatus}>
           {importStatusLabels[importStatus]}
         </span>

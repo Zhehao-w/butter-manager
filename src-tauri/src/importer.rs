@@ -809,6 +809,14 @@ impl ImportStore {
                 .existing_id
                 .as_ref()
                 .and_then(|id| games.iter().find(|g| &g.id == id));
+            if let (Some(game), Some(labels)) = (existing, &candidate.folder_tags) {
+                if game.tags.len() + labels.missing(game).len() > 32 {
+                    if selection.title == labels.title {
+                        selection.title.clone_from(&candidate.suggested_title);
+                    }
+                    candidate.folder_tags = None;
+                }
+            }
             if selection.engine == "Unknown" && !selection.engine_override {
                 if candidate.engine != "Unknown"
                     && candidate
@@ -2335,7 +2343,10 @@ mod tests {
                     strategy_manual: false,
                     mtool_strategy: None,
                     source: c.install_path.clone(),
-                    title: c.suggested_title.clone(),
+                    title: c
+                        .folder_tags
+                        .as_ref()
+                        .map_or_else(|| c.suggested_title.clone(), |labels| labels.title.clone()),
                     target_name: leaf_name(&c.install_path),
                     version: "v1.2.3".into(),
                     engine: "HTML".into(),
@@ -2643,7 +2654,7 @@ mod tests {
     #[test]
     fn batch_preview_is_read_only_and_move_registers_unicode_documents_and_all_saves() {
         let fixture = Fixture::new();
-        let a = fixture.game("新游戏 v1.2 中文");
+        let a = fixture.game("新游戏 v1.2 中文 [全回想+无码]");
         let b = fixture.game("ゲーム [A] & B");
         let id = fixture.plan(&[a.clone(), b.clone()]);
         assert!(fixture.store.views()[0].recorded_at_ms.is_some());
@@ -2663,6 +2674,10 @@ mod tests {
         fixture.store.save(&preview).unwrap();
         let ids = fixture.apply(&id).unwrap();
         assert_eq!(ids.len(), 2);
+        let tagged = fixture.db.lock().unwrap().game(&ids[0]).unwrap();
+        assert_eq!(tagged.display_title, "新游戏 v1.2 中文");
+        assert_eq!(tagged.tags.len(), 2);
+        assert!(Path::new(&tagged.install_path).ends_with("新游戏 v1.2 中文 [全回想+无码]"));
         let completed = fixture.store.views()[0]
             .items
             .iter()

@@ -155,6 +155,13 @@ export default function App() {
       setPlayStatusSaving(false);
     }
   }
+  function includeGameTags(records: Game[]) {
+    const added = records.flatMap((game) => game.tags);
+    if (!added.length) return;
+    setLibraryTags((current) => [
+      ...new Map([...added, ...current].map((tag) => [tag.id, tag])).values(),
+    ]);
+  }
   async function refreshOrganization() {
     const [, tags] = await Promise.all([refreshLibrary(), api.libraryTags()]);
     setLibraryTags(tags);
@@ -360,6 +367,7 @@ export default function App() {
           if (currentScanId.current !== job.id) return;
           if (changed.length) {
             libraryEpoch.current++;
+            includeGameTags(changed);
             const updates = new Map(changed.map((game) => [game.id, game]));
             setGames((current) =>
               current.map((game) =>
@@ -414,6 +422,7 @@ export default function App() {
             .gamesByIds(job.registered_ids)
             .then((added) => {
               if (epoch !== libraryEpoch.current) return;
+              includeGameTags(added);
               setGames((current) => {
                 const map = new Map(current.map((g) => [g.id, g]));
                 for (const game of added) {
@@ -603,6 +612,7 @@ export default function App() {
     if (epoch !== libraryEpoch.current) return;
     setGames((current) => mergeLibrary(current, gamesById, library));
     if (imported) {
+      includeGameTags(library);
       const affected = new Set(imported);
       for (const game of library) {
         const before = gamesById.get(game.id);
@@ -2016,9 +2026,7 @@ export default function App() {
             )
           }
           onSaved={(saved) => {
-            setLibraryTags((current) => [
-              ...new Map([...current, ...saved.tags].map((tag) => [tag.id, tag])).values(),
-            ]);
+            includeGameTags([saved]);
             setGames((current) => current.map((g) => (g.id === saved.id ? saved : g)));
             if (
               saved.main_executable !== game.main_executable ||

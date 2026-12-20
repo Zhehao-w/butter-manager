@@ -213,6 +213,7 @@ export interface ScanCandidate {
   install_path: string;
   directory_modified_ms: number | null;
   suggested_title: string;
+  folder_tags?: { title: string; tags: string[] };
   engine: string;
   executables: {
     relative_path: string;

@@ -1740,7 +1740,8 @@ describe('iteration interactions', () => {
     const newGame = {
       ...candidate,
       install_path: 'E:/Butter/new',
-      suggested_title: '新游戏',
+      suggested_title: '新游戏 [无码]',
+      folder_tags: { title: '新游戏', tags: ['无码'] },
       directory_modified_ms: 100,
     };
     const oldGame = {
@@ -1768,6 +1769,7 @@ describe('iteration interactions', () => {
         screen.getByRole('region', { name: '扫描游戏列表' }).querySelectorAll('.scan-item'),
       );
     expect(rows()[0].textContent).toContain('新游戏');
+    expect(within(rows()[0] as HTMLElement).getByText('无码')).toBeTruthy();
     expect(rows()[1].textContent).toContain('入库版本：Final');
     expect(
       within(rows()[1] as HTMLElement).queryByRole('button', { name: '更改启动文件' }),
@@ -3769,6 +3771,7 @@ describe('iteration interactions', () => {
   it('syncs detected MTool defaults for existing records after a completed scan', async () => {
     const changed = {
       ...game,
+      tags: [{ id: 'from-folder', name: '全CG' }],
       launch_type: 'MTOOL' as const,
       mtool_target_exe: game.main_executable,
     };
@@ -3806,6 +3809,7 @@ describe('iteration interactions', () => {
     expect(api.syncScanMtool).toHaveBeenCalledWith('scan');
     goLibrary();
     expect(within(screen.getByRole('table')).getByText('MTool')).toBeTruthy();
+    expect(within(screen.getByRole('table')).getByText('全CG')).toBeTruthy();
     await waitFor(() => expect(screen.queryByText('启动文件缺失')).toBeNull());
     expect(api.job).toHaveBeenLastCalledWith('scan', job.next_cursor);
     expect(api.startLibraryCheck).toHaveBeenCalledTimes(1);

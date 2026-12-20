@@ -42,6 +42,8 @@
 3. **添加游戏。** 用「扫描目录」登记已经整理好的游戏，原文件保持原位。新下载的游戏从「导入」添加，核对预览后执行。
 4. **开始游玩。** 从游戏库启动，或打开详情调整启动程序、工作目录和参数。成功启动会更新「正在玩」，保留手动设置的「已通关」。
 
+导入和扫描会从游戏文件夹名提取常见发行标签并整理标题。已有游戏点击一次 **扫描目录** 即可补齐，保留手动名称和原目录。[自动标签规则](docs/library-organization.md#从文件夹名提取标签)
+
 Windows 需要 WebView2 Runtime。发布页提供 Portable ZIP 和同名 `.zip.sha256`，独立 EXE 可从 CI artifact 下载。若未签名程序触发 SmartScreen，可先核对下载来源和 SHA-256。[WebView2 Runtime](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)
 
 ```text

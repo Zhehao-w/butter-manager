@@ -1772,6 +1772,36 @@ fn locked_save_and_space_exhaustion_keep_both_versions_untouched() {
     assert_eq!(fs::read(f.old().join("游戏.html")).unwrap(), b"old game");
 }
 #[test]
+fn folder_tags_on_update_preserve_choices_and_old_journals_can_roll_back_after_scan() {
+    let mut f = Fixture::new();
+    let renamed = f.source.with_file_name("下载 v2 [步兵补丁]");
+    fs::rename(&f.source, &renamed).unwrap();
+    f.source = renamed;
+    let folder = "新版本 v2 [全回想]";
+    let id = f.plan_with(true, true, |s| {
+        s.title = folder.into();
+        s.target_name = folder.into();
+    });
+    f.apply(&id).unwrap();
+    {
+        let mut db = f.db.lock().unwrap();
+        let game = db.game(&f.id).unwrap();
+        assert_eq!(game.display_title, folder);
+        assert_eq!(game.tags[0].name, "步兵补丁");
+        let mut scan = scanner::analyze_directory(Path::new(&game.install_path)).unwrap();
+        scan.registered_id = Some(f.id.clone());
+        let synced = db.sync_mtool_defaults(&[scan]).unwrap().remove(0);
+        assert_eq!(synced.display_title, "新版本 v2");
+        assert_eq!(synced.tags.len(), 2);
+    }
+    f.rollback(&id).unwrap();
+    assert_eq!(
+        f.db.lock().unwrap().game(&f.id).unwrap().display_title,
+        "我的游戏"
+    );
+}
+
+#[test]
 fn incoming_names_and_folder_are_committed_and_rollback_restores_original_identity() {
     let mut f = Fixture::new();
     {

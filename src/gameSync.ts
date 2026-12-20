@@ -46,7 +46,12 @@ export function mergeScanGame(current: Game, before: Game | undefined, incoming:
   return {
     ...mergeUnedited(current, before, incoming),
     favorite: current.favorite,
-    tags: current.tags,
+    // Scans can add tags, but never remove existing ones or undo a later manual edit.
+    tags:
+      same(current.tags, before.tags) &&
+      before.tags.every((tag) => incoming.tags.some((next) => next.id === tag.id))
+        ? incoming.tags
+        : current.tags,
     play_status: current.play_status,
   };
 }

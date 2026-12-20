@@ -134,6 +134,35 @@ impl Database {
         Ok(())
     }
 
+    fn ensure_tag(tx: &Transaction<'_>, name: &str) -> Result<String> {
+        let (name, key) = tag_name(name)?;
+        let id = Uuid::new_v4().to_string();
+        tx.execute(
+            "INSERT OR IGNORE INTO library_tags(id,name,name_key) VALUES(?1,?2,?3)",
+            params![id, name, key],
+        )?;
+        Ok(tx.query_row(
+            "SELECT id FROM library_tags WHERE name_key=?1",
+            [key],
+            |r| r.get::<_, String>(0),
+        )?)
+    }
+
+    pub(super) fn add_folder_tags(
+        tx: &Transaction<'_>,
+        game_id: &str,
+        tags: &[String],
+    ) -> Result<()> {
+        for name in tags {
+            let id = Self::ensure_tag(tx, name)?;
+            tx.execute(
+                "INSERT OR IGNORE INTO game_tags(game_id,tag_id) VALUES(?1,?2)",
+                params![game_id, id],
+            )?;
+        }
+        Ok(())
+    }
+
     pub(super) fn replace_game_tags(
         tx: &Transaction<'_>,
         game_id: &str,
@@ -145,17 +174,7 @@ impl Database {
         tx.execute("DELETE FROM game_tags WHERE game_id=?1", [game_id])?;
         for tag in tags {
             let id = if tag.id.is_empty() {
-                let (name, key) = tag_name(&tag.name)?;
-                let id = Uuid::new_v4().to_string();
-                tx.execute(
-                    "INSERT OR IGNORE INTO library_tags(id,name,name_key) VALUES(?1,?2,?3)",
-                    params![id, name, key],
-                )?;
-                tx.query_row(
-                    "SELECT id FROM library_tags WHERE name_key=?1",
-                    [key],
-                    |r| r.get::<_, String>(0),
-                )?
+                Self::ensure_tag(tx, &tag.name)?
             } else {
                 // Stable IDs preserve renames and prevent stale drafts from recreating deleted tags.
                 tx.query_row("SELECT id FROM library_tags WHERE id=?1", [&tag.id], |r| {

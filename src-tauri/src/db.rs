@@ -184,7 +184,7 @@ impl Database {
         old: &crate::importer::VersionConfig,
         new: &crate::importer::VersionConfig,
     ) -> Result<()> {
-        self.commit_version_with_memory(id, operation, old, new, None)
+        self.commit_version_with_memory(id, operation, old, new, None, None)
     }
 
     pub fn commit_version_with_memory(
@@ -194,6 +194,7 @@ impl Database {
         old: &crate::importer::VersionConfig,
         new: &crate::importer::VersionConfig,
         memory: Option<&crate::importer::MemoryProfile>,
+        folder_tags: Option<&crate::folder_tags::FolderTags>,
     ) -> Result<()> {
         if self.version_operation(operation)?.as_deref() == Some("committed") {
             if self.version_config(id)? != *new {
@@ -209,6 +210,9 @@ impl Database {
         }
         let tx = self.connection.transaction()?;
         Self::write_version(&tx, id, new)?;
+        if let Some(metadata) = folder_tags {
+            Self::add_folder_tags(&tx, id, &metadata.tags)?;
+        }
         // Version titles belong to the current identity; keep existing aliases untouched.
         tx.execute("INSERT INTO version_history(operation,game_id,old_version,new_version,status) VALUES(?1,?2,?3,?4,'committed')", params![operation,id,old.version,new.version])?;
         // Refresh the intake time and reopen completed games only on the first commit.
@@ -634,7 +638,16 @@ impl Database {
             } else {
                 "detected"
             };
-            transaction.prepare_cached("INSERT INTO games(id,canonical_title,display_title,install_path,install_path_key,main_executable,engine,current_version,version_source,working_directory,launch_type,mtool_target_exe,launch_source,engine_source) VALUES(?1,?2,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12)")?.execute(params![id,candidate.suggested_title,candidate.install_path,key,entry.executable,candidate.engine,entry.version,entry.version_source,work,mode,if mtool { entry.executable.as_deref() } else { None },source])?;
+            // Import already has a confirmed (possibly manually edited) title.
+            let title = candidate
+                .folder_tags
+                .as_ref()
+                .filter(|_| planned.is_none())
+                .map_or(&candidate.suggested_title, |labels| &labels.title);
+            transaction.prepare_cached("INSERT INTO games(id,canonical_title,display_title,install_path,install_path_key,main_executable,engine,current_version,version_source,working_directory,launch_type,mtool_target_exe,launch_source,engine_source) VALUES(?1,?2,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12)")?.execute(params![id,title,candidate.install_path,key,entry.executable,candidate.engine,entry.version,entry.version_source,work,mode,if mtool { entry.executable.as_deref() } else { None },source])?;
+            if let Some(metadata) = &candidate.folder_tags {
+                Self::add_folder_tags(&transaction, &id, &metadata.tags)?;
+            }
             transaction.execute(
                 "UPDATE games SET mtool_strategy=?2 WHERE id=?1",
                 params![id, entry.mtool_strategy.as_str()],
@@ -706,6 +719,22 @@ impl Database {
             let root = Path::new(&game.install_path);
             let bakin = candidate.engine == "RPG Developer Bakin";
             let mut changed = false;
+            if let Some(labels) = &candidate.folder_tags {
+                let missing = labels.missing(&game);
+                if game.tags.len() + missing.len() <= 32 {
+                    Self::add_folder_tags(&tx, id, &missing)?;
+                    changed = !missing.is_empty();
+                    // Only rewrite folder-derived titles. Never rename a directory or a custom title.
+                    if game.display_title == candidate.suggested_title
+                        || game.canonical_title == candidate.suggested_title
+                    {
+                        tx.execute("UPDATE games SET display_title=CASE WHEN display_title=?2 THEN ?3 ELSE display_title END,
+                        canonical_title=CASE WHEN canonical_title=?2 THEN ?3 ELSE canonical_title END WHERE id=?1",
+                        params![id,candidate.suggested_title,labels.title])?;
+                        changed = true;
+                    }
+                }
+            }
             // Unknown can always be filled. Refresh known engines only for verified upgrades.
             let verified_qsp = candidate.engine == "QSP"
                 && candidate.qsp.as_ref().is_some_and(|q| {
@@ -1549,7 +1578,7 @@ mod tests {
         new.version = "v0.8".into();
         db.fail_version_commit(true).unwrap();
         assert!(db
-            .commit_version_with_memory("game", "op", &old, &new, Some(&profile))
+            .commit_version_with_memory("game", "op", &old, &new, Some(&profile), None)
             .is_err());
         assert!(db.import_memories(None).unwrap().is_empty());
         assert_eq!(db.version_config("game").unwrap(), old);
@@ -1557,23 +1586,23 @@ mod tests {
         // Failure writing memory also rolls back the version transaction.
         db.connection.execute_batch("CREATE TEMP TRIGGER fail_memory BEFORE INSERT ON import_memories BEGIN SELECT RAISE(ABORT,'fixture'); END;").unwrap();
         assert!(db
-            .commit_version_with_memory("game", "op", &old, &new, Some(&profile))
+            .commit_version_with_memory("game", "op", &old, &new, Some(&profile), None)
             .is_err());
         assert_eq!(db.version_config("game").unwrap(), old);
         assert!(db.version_history("game").unwrap().is_empty());
         db.connection
             .execute_batch("DROP TRIGGER fail_memory;")
             .unwrap();
-        db.commit_version_with_memory("game", "op", &old, &new, Some(&profile))
+        db.commit_version_with_memory("game", "op", &old, &new, Some(&profile), None)
             .unwrap();
         drop(db);
         let mut db = Database::open(&path).unwrap();
         let memory = db.import_memories(Some("game")).unwrap().remove(0);
-        db.commit_version_with_memory("game", "op", &old, &new, Some(&profile))
+        db.commit_version_with_memory("game", "op", &old, &new, Some(&profile), None)
             .unwrap();
         assert_eq!(db.import_memories(None).unwrap().len(), 1);
         db.forget_import_memory("game", &memory.id).unwrap();
-        db.commit_version_with_memory("game", "op", &old, &new, Some(&profile))
+        db.commit_version_with_memory("game", "op", &old, &new, Some(&profile), None)
             .unwrap();
         assert!(db.import_memories(None).unwrap().is_empty());
         assert!(db.game("game").unwrap().aliases.is_empty());
@@ -1591,13 +1620,27 @@ mod tests {
             let old = db.version_config(id).unwrap();
             let mut new = old.clone();
             new.version = "v1".into();
-            db.commit_version_with_memory(id, &format!("{id}-first"), &old, &new, Some(&profile))
-                .unwrap();
+            db.commit_version_with_memory(
+                id,
+                &format!("{id}-first"),
+                &old,
+                &new,
+                Some(&profile),
+                None,
+            )
+            .unwrap();
             db.rollback_version(id, &format!("{id}-first"), &new, &old)
                 .unwrap();
             assert!(!db.import_memories(Some(id)).unwrap().is_empty());
-            db.commit_version_with_memory(id, &format!("{id}-second"), &old, &new, Some(&profile))
-                .unwrap();
+            db.commit_version_with_memory(
+                id,
+                &format!("{id}-second"),
+                &old,
+                &new,
+                Some(&profile),
+                None,
+            )
+            .unwrap();
         }
         assert_eq!(db.import_memories(None).unwrap().len(), 2);
         let a = db.import_memories(Some("a")).unwrap().remove(0);
@@ -1798,6 +1841,69 @@ mod tests {
             .exists([])
             .unwrap());
     }
+    #[test]
+    fn folder_tags_register_and_backfill_once_without_replacing_manual_metadata() {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = "月光花园 v1.20【去码补丁+全CG+dlc】";
+        let root = temp.path().join(folder);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("Game.exe"), b"fixture").unwrap();
+        let mut db = Database::open(&temp.path().join("fixture.db")).unwrap();
+        let mut scan = analyze_directory(&root).unwrap();
+        let id = db.register(std::slice::from_ref(&scan)).unwrap().remove(0);
+        let game = db.game(&id).unwrap();
+        assert_eq!(game.display_title, "月光花园 v1.20");
+        assert_eq!(game.current_version, "v1.20");
+        assert_eq!(game.tags.len(), 3);
+        assert!(root.exists());
+        scan.registered_id = Some(id.clone());
+        let mut edit: GameEdit =
+            serde_json::from_value(serde_json::to_value(&game).unwrap()).unwrap();
+        edit.display_title = "手动名称".into();
+        edit.canonical_title = folder.into();
+        edit.tags = Some(
+            vec!["自定义", "ＤＬＣ"]
+                .into_iter()
+                .map(|name| crate::domain::LibraryTag {
+                    id: String::new(),
+                    name: name.into(),
+                })
+                .collect(),
+        );
+        db.edit_game(edit).unwrap();
+        let mut incomplete = scan.clone();
+        incomplete.status = "incomplete".into();
+        assert!(db.sync_mtool_defaults(&[incomplete]).unwrap().is_empty());
+        let changed = db
+            .sync_mtool_defaults(std::slice::from_ref(&scan))
+            .unwrap()
+            .remove(0);
+        assert_eq!(changed.display_title, "手动名称");
+        assert_eq!(changed.canonical_title, game.canonical_title);
+        assert_eq!(changed.tags.len(), 4);
+        assert!(changed.tags.iter().any(|t| t.name == "自定义"));
+        assert_eq!(db.library_tags().unwrap().len(), 4);
+        assert!(db
+            .sync_mtool_defaults(std::slice::from_ref(&scan))
+            .unwrap()
+            .is_empty());
+        assert_eq!(db.game(&id).unwrap().updated_at, changed.updated_at);
+        let mut full: GameEdit =
+            serde_json::from_value(serde_json::to_value(&changed).unwrap()).unwrap();
+        full.display_title = folder.into();
+        full.tags = Some(
+            (0..32)
+                .map(|i| crate::domain::LibraryTag {
+                    id: String::new(),
+                    name: format!("标签{i}"),
+                })
+                .collect(),
+        );
+        db.edit_game(full).unwrap();
+        assert!(db.sync_mtool_defaults(&[scan]).unwrap().is_empty());
+        assert_eq!(db.game(&id).unwrap().display_title, folder);
+    }
+
     #[test]
     fn scan_fills_only_unconfigured_saves_and_new_import_uses_target_relative_paths() {
         let temp = tempfile::tempdir().unwrap();

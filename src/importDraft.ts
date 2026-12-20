@@ -16,7 +16,7 @@ export const leaf = (path: string) =>
 export function initialSelection(c: ScanCandidate): ImportSelection {
   return {
     source: c.install_path,
-    title: c.suggested_title,
+    title: c.folder_tags?.title ?? c.suggested_title,
     target_name: leaf(c.install_path),
     version: c.suggested_version,
     engine: c.engine,

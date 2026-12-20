@@ -9,6 +9,23 @@ pub struct GameIdentity {
     pub canonical_title: String,
 }
 impl GameIdentity {
+    // A full scan may have cleaned the folder-derived title of a pre-feature update.
+    fn after_scan(&self) -> Self {
+        let mut result = self.clone();
+        if let Some(folder) = Path::new(&self.install_path)
+            .file_name()
+            .and_then(|s| s.to_str())
+        {
+            if let Some(metadata) = crate::folder_tags::extract(folder) {
+                for title in [&mut result.display_title, &mut result.canonical_title] {
+                    if title == folder {
+                        *title = metadata.title.clone();
+                    }
+                }
+            }
+        }
+        result
+    }
     pub fn from_game(game: &Game) -> Self {
         Self {
             install_path: game.install_path.clone(),
@@ -1012,9 +1029,15 @@ impl ImportStore {
         let operation = format!("{}:{index}", plan.id);
         validate_record(&plan.id, &plan.root, index, &item)?;
         require_identity(Path::new(&plan.root), Some(&plan.root_id))?;
+        let scanned;
+        let mut from = from;
         {
             let db = database.lock().unwrap();
             let actual = GameIdentity::from_game(&db.game(&item.game_id)?);
+            if rollback && actual != *from && actual != *to {
+                scanned = from.after_scan();
+                from = &scanned;
+            }
             if actual != *from && actual != *to {
                 return Err(invalid("名称或目录已被手动修改，不能完成导入改名"));
             }
@@ -2025,6 +2048,7 @@ impl ImportStore {
                 &update.old,
                 &configuration(&item)?,
                 item.association_memory.as_ref(),
+                item.candidate.folder_tags.as_ref(),
             )?;
             plan.items[index].registered_id = Some(item.game_id.clone());
             self.checkpoint(plan, index, "update_cleanup")?;

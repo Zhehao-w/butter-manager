@@ -2101,3 +2101,36 @@ it('restores inherited Bakin settings when reselecting an unidentified original 
   expect(selection.engine).toBe('RPG Developer Bakin');
   expect(selection.mtool_strategy).toBeUndefined();
 });
+
+it('previews automatic tags and a clean editable title without renaming the original folder', async () => {
+  const folder = 'Game v1.2 [全CG+去码补丁]';
+  const source = 'D:/Incoming/' + folder;
+  vi.mocked(api.chooseImportSources).mockResolvedValue([source]);
+  vi.mocked(api.job).mockResolvedValue({
+    ...page,
+    changes: [
+      {
+        ...candidate,
+        install_path: source,
+        suggested_title: folder,
+        folder_tags: { title: 'Game v1.2', tags: ['全CG', '去码补丁'] },
+      },
+    ],
+  });
+  renderNewImport();
+  await expandSettings();
+  expect(screen.getByText('全CG')).toBeTruthy();
+  expect(screen.getByText('去码补丁')).toBeTruthy();
+  const input = screen.getByRole('textbox', { name: '游戏名称' });
+  expect(input).toHaveProperty('value', 'Game v1.2');
+  expect(screen.getByRole('textbox', { name: '目标文件夹' })).toHaveProperty('value', folder);
+  fireEvent.change(input, { target: { value: '自定义名称' } });
+  await waitForEnabledButton('预览导入与更新（1）');
+  fireEvent.click(screen.getByRole('button', { name: '预览导入与更新（1）' }));
+  await waitFor(() => expect(api.importPlan).toHaveBeenCalledOnce());
+  expect(vi.mocked(api.importPlan).mock.calls[0][1][0]).toMatchObject({
+    title: '自定义名称',
+    target_name: folder,
+    version: 'v1.2',
+  });
+});

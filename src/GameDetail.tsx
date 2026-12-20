@@ -349,8 +349,10 @@ export function GameDetail({
   const { notice: detailNotice, setToast: setMessage, setSaved } = useNotifications();
   const beginSaveFeedback = useSaveFeedback(setMessage, setSaved);
   const [confirmClose, setConfirmClose] = useState(false);
+  const fixedDirectory = draft.launch_type === 'MTOOL' && draft.mtool_strategy === 'BAKIN';
   const edit = {
     ...draft,
+    working_directory: fixedDirectory ? '.' : draft.working_directory,
     launch_arguments:
       !supportsLaunchArguments(draft) && launchArgumentsError(draft.launch_arguments)
         ? game.launch_arguments
@@ -963,15 +965,9 @@ export function GameDetail({
                     engine={draft.engine}
                     executable={draft.mtool_target_exe || draft.main_executable}
                     strategy={draft.mtool_strategy ?? 'INJECT'}
-                    onStrategy={(strategy) =>
-                      setDraft((current) => ({
-                        ...current,
-                        mtool_strategy: strategy,
-                        ...(strategy === 'BAKIN' ? { working_directory: '.' } : {}),
-                      }))
-                    }
+                    onStrategy={(strategy) => field('mtool_strategy', strategy)}
                     loader={draft.mtool_loader}
-                    workingDirectory={draft.working_directory}
+                    workingDirectory={edit.working_directory}
                     settings={settings}
                     onLoader={(loader) => field('mtool_loader', loader)}
                     disabled={busy || analyzing}
@@ -1049,12 +1045,8 @@ export function GameDetail({
                     启动工作目录（相对游戏目录，. 表示根目录）
                     <input
                       required
-                      value={
-                        draft.launch_type === 'MTOOL' && draft.mtool_strategy === 'BAKIN'
-                          ? '.'
-                          : draft.working_directory
-                      }
-                      disabled={draft.launch_type === 'MTOOL' && draft.mtool_strategy === 'BAKIN'}
+                      value={edit.working_directory}
+                      disabled={fixedDirectory}
                       onChange={(event) => field('working_directory', event.target.value)}
                     />
                   </label>

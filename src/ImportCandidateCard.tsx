@@ -363,7 +363,7 @@ export function ImportCandidateCard({
                 onChange={(e) =>
                   update({
                     version: e.target.value,
-                    versionManual: true,
+                    version_manual: true,
                   })
                 }
               />
@@ -414,7 +414,7 @@ export function ImportCandidateCard({
             candidate={candidate}
             choice={choice}
             launch={launch}
-            linked={!!existing}
+            existing={existing}
             disabled={disabled}
             update={update}
             action={action}

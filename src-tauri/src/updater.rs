@@ -789,11 +789,15 @@ fn selection_configuration(
     previous: Option<&VersionConfig>,
 ) -> Result<VersionConfig> {
     crate::launch_arguments::parse(selection.launch_arguments.as_deref().unwrap_or_default())?;
+    let mtool_strategy = selection
+        .mtool_strategy
+        .or(previous.map(|old| old.mtool_strategy))
+        .unwrap_or_default();
+    let bakin = selection.mtool
+        && selection.external_player.is_none()
+        && mtool_strategy == crate::domain::MToolStrategy::Bakin;
     Ok(VersionConfig {
-        mtool_strategy: selection
-            .mtool_strategy
-            .or(previous.map(|old| old.mtool_strategy))
-            .unwrap_or_default(),
+        mtool_strategy,
         launch_arguments: selection.launch_arguments.clone().unwrap_or_else(|| {
             previous.map_or_else(String::new, |old| old.launch_arguments.clone())
         }),
@@ -804,6 +808,7 @@ fn selection_configuration(
         launch_source: "manual".into(),
         executable: (!selection.executable.is_empty()).then(|| selection.executable.clone()),
         working_directory: match previous {
+            _ if bakin => ".".into(),
             Some(old) => selection
                 .working_directory
                 .clone()
@@ -858,10 +863,6 @@ fn journal_configuration(
             Some(value) => (!value.is_empty()).then(|| value.clone()),
             None => update.old.mtool_loader.clone(),
         };
-    }
-    if config.launch_type == "MTOOL" && config.mtool_strategy == crate::domain::MToolStrategy::Bakin
-    {
-        config.working_directory = ".".into();
     }
     Ok(config)
 }

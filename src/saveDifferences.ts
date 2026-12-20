@@ -35,15 +35,24 @@ type Difference = {
   delta?: number;
 };
 
+// Use the same shortest decimal representation shown in the two value columns.
+function decimalParts(value: number) {
+  const [mantissa, exponent = '0'] = String(value).split('e');
+  const [whole, fraction = ''] = mantissa.split('.');
+  return { coefficient: BigInt(whole + fraction), power: Number(exponent) - fraction.length };
+}
+
 function deltaOf(a: number, b: number) {
   const delta = b - a;
   if (Number.isInteger(a) && Number.isInteger(b))
     return Number.isSafeInteger(delta) ? delta : undefined;
-  // Remove floating point noise for ordinary decimal increments, without rounding small changes to zero.
-  const rounded = Number(delta.toPrecision(12));
-  return Math.abs(delta - rounded) <= Number.EPSILON * Math.max(Math.abs(a), Math.abs(b))
-    ? rounded
-    : delta;
+  // Align decimal places before subtracting so a large common prefix cannot hide a small change.
+  const left = decimalParts(a);
+  const right = decimalParts(b);
+  const power = Math.min(left.power, right.power);
+  const scaled = (part: ReturnType<typeof decimalParts>) =>
+    part.coefficient * 10n ** BigInt(part.power - power);
+  return Number(`${scaled(right) - scaled(left)}e${power}`);
 }
 
 export function compareSaves(left: SaveDocument, right: SaveDocument) {

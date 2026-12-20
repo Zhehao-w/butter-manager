@@ -802,6 +802,41 @@ describe('read-only slot comparison', () => {
     });
     expect(compareSaves(right, left).changes).toHaveLength(1);
   });
+  it.each([
+    [10000.1, 10000.3, 0.2],
+    [1000000.1, 1000000.3, 0.2],
+    [1000000, 1000000.0000000001, 1e-10],
+    [1e-12, 1.01e-12, 1e-14],
+    [0, Number.MIN_VALUE, Number.MIN_VALUE],
+  ])('uses the displayed decimal difference between %s and %s', (a, b, expected) => {
+    const left = { ...doc(), fields: [field('金钱', a, 'number')] };
+    const right = { ...doc('two'), fields: [field('金钱', b, 'number')] };
+    expect(compareSaves(left, right).changes[0].delta).toBe(expected);
+    expect(compareSaves(right, left).changes[0].delta).toBe(-expected);
+  });
+  it('keeps exact decimal matches when narrowing large values by amount', async () => {
+    const left = doc();
+    const right = doc('two');
+    left.fields[0].value = 1000000.1;
+    right.fields[0].value = 1000000.3;
+    left.fields.push(field('经验', 1000000.1, 'number'));
+    right.fields.push(field('经验', 1000000.3000000002, 'number'));
+    vi.mocked(api.readEditableSave).mockResolvedValueOnce(left).mockResolvedValueOnce(right);
+    render(<SaveEditor game={game} onClose={vi.fn()} />);
+    await screen.findByLabelText('金钱');
+    fireEvent.click(screen.getByRole('button', { name: '对比存档' }));
+    const modal = within(await screen.findByRole('dialog', { name: '对比存档' }));
+    const list = within(await modal.findByRole('region', { name: '存档差异' }));
+    const click = (name: string) => fireEvent.click(modal.getByRole('button', { name }));
+    expect(list.getByText('经验')).toBeTruthy();
+    click('变化量');
+    fireEvent.change(modal.getByLabelText('数值变化量'), { target: { value: '0.2' } });
+    expect(list.getByText('+0.2')).toBeTruthy();
+    click('限定当前结果');
+    click('全部变化');
+    expect(list.getByText('金钱')).toBeTruthy();
+    expect(list.queryByText('经验')).toBeNull();
+  });
   it('filters saved values in either direction and keeps unsaved edits intact', async () => {
     const other = doc('two');
     other.fields[0].value = 105;

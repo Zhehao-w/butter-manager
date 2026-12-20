@@ -2,7 +2,7 @@
 
 Windows Release 默认将应用资料放在 `butter-manager.exe` 旁的 `data/`。应放置在用户可写的文件夹；目录不可写时明确报错并退出，不回退到 AppData。
 
-> 1.7.2 沿用 schema **15**，从 1.5.0–1.7.1 升级无需迁移；从 1.4.0 及更早版本升级时自动迁移；1.4.0 及更早 EXE 无法打开升级后的库，请勿直接降级。已使用 schema 15 的开发构建无需再次迁移。详见 [Bakin 说明](mtool-bakin.md)。
+> 开发版首次打开旧库会自动迁移到 **schema 16**，保留原有标签并记录后续自动标签的来源。1.7.2 及更早正式版无法打开迁移后的库，请勿直接降级。测试开发构建请使用独立的空目录。详见 [自动标签规则](library-organization.md#从文件夹名提取标签)。
 
 ## 安装、升级与迁移
 
@@ -12,7 +12,7 @@ Windows Release 默认将应用资料放在 `butter-manager.exe` 旁的 `data/`�
 
 校验文件与 ZIP 同名，后缀为 `.zip.sha256`，内容为一行「SHA-256 摘要、两个空格、ZIP 文件名」。两个文件放在同一目录，可用 `sha256sum -c butter-manager-v1.7.2-windows-x64-portable.zip.sha256` 校验；Windows 也可用 `Get-FileHash -Algorithm SHA256` 比对摘要。1.2.x 等历史 Release 保留原来的 `SHA256SUMS.txt` 附件。
 
-升级：关闭管理器，只用新版 EXE 替换旧 EXE，保留 `data/` 及其全部内容。不要把已有用户资料删除或换成空目录。1.7.2 使用 schema 15，旧数据库在事务中迁移；1.4.0 及更早 EXE 无法打开升级后的库，请勿直接降级。已使用 schema 15 的开发构建不需要再次迁移。需要系统 [WebView2 Runtime](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)，不随 ZIP 携带多文件运行时。未签名 EXE 可能触发 [SmartScreen](https://learn.microsoft.com/en-us/windows/security/operating-system-security/virus-and-threat-protection/microsoft-defender-smartscreen/)，请核对官方来源和校验值。
+升级：关闭管理器，只用新版 EXE 替换旧 EXE，保留 `data/` 及其全部内容。不要把已有用户资料删除或换成空目录。旧数据库在事务中迁移。需要系统 [WebView2 Runtime](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)，不随 ZIP 携带多文件运行时。未签名 EXE 可能触发 [SmartScreen](https://learn.microsoft.com/en-us/windows/security/operating-system-security/virus-and-threat-protection/microsoft-defender-smartscreen/)，请核对官方来源和校验值。
 
 迁移到新电脑：
 

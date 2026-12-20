@@ -1819,6 +1819,7 @@ export default function App() {
           )}
           {settings && (
             <ImportPage
+              libraryTags={libraryTags}
               recoveryIssues={importRecoveryIssues}
               settings={settings}
               games={games}

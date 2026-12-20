@@ -146,7 +146,7 @@ impl<'a> MatchIndex<'a> {
                 .filter(|info| {
                     info.tags
                         .iter()
-                        .any(|tag| matches!(tag.as_str(), "DLC" | "后日谈"))
+                        .any(|tag| matches!(tag.trim_end_matches("补丁"), "DLC" | "后日谈"))
                 });
             let names: Vec<_> = [&game.canonical_title, &game.display_title]
                 .into_iter()
@@ -714,6 +714,8 @@ mod tests {
             play_status: PlayStatus::Unplayed,
             favorite: false,
             tags: vec![],
+            auto_tag_ids: vec![],
+            ignored_folder_tags: vec![],
             aliases: vec![],
             save_paths: vec![],
         }
@@ -1469,7 +1471,7 @@ mod tests {
 
     #[test]
     fn folder_tags_never_hide_a_dlc_or_afterstory_from_duplicate_checks() {
-        for label in ["DLC", "后日谈"] {
+        for label in ["DLC", "后日谈", "DLC补丁", "后日谈补丁", "後日談補丁"] {
             let base = game(
                 "a",
                 "Moonlight Garden",

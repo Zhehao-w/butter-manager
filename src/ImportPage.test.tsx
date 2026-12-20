@@ -2117,10 +2117,17 @@ it('previews automatic tags and a clean editable title without renaming the orig
       },
     ],
   });
-  renderNewImport();
+  renderNewImport({ libraryTags: [{ id: 'a', name: '剧情向' }] });
   await expandSettings();
-  expect(screen.getByText('全CG')).toBeTruthy();
-  expect(screen.getByText('去码补丁')).toBeTruthy();
+  const editor = screen.getByRole('group', { name: '游戏标签' });
+  expect(within(editor).getByText('全CG')).toBeTruthy();
+  fireEvent.click(within(editor).getByRole('button', { name: '移除标签 去码补丁' }));
+  fireEvent.click(within(editor).getByRole('button', { name: '剧情向' }));
+  fireEvent.change(within(editor).getByRole('textbox', { name: '新标签' }), {
+    target: { value: '喜爱' },
+  });
+  fireEvent.click(within(editor).getByRole('button', { name: '添加' }));
+  expect(within(editor).getByRole('button', { name: '移除标签 喜爱' })).toBeTruthy();
   const input = screen.getByRole('textbox', { name: '游戏名称' });
   expect(input).toHaveProperty('value', 'Game v1.2');
   expect(screen.getByRole('textbox', { name: '目标文件夹' })).toHaveProperty('value', folder);
@@ -2130,7 +2137,36 @@ it('previews automatic tags and a clean editable title without renaming the orig
   await waitFor(() => expect(api.importPlan).toHaveBeenCalledOnce());
   expect(vi.mocked(api.importPlan).mock.calls[0][1][0]).toMatchObject({
     title: '自定义名称',
+    tag_changes: {
+      added: [
+        { id: 'a', name: '剧情向' },
+        { id: '', name: '喜爱' },
+      ],
+      removed: ['去码补丁'],
+    },
     target_name: folder,
     version: 'v1.2',
   });
+});
+
+it('shows manual tags and the new edition in place of old automatic tags on association', async () => {
+  const game = makeGame({
+    tags: [
+      { id: 'x', name: '全回想' },
+      { id: 'm', name: '自定义' },
+    ],
+    auto_tag_ids: ['x'],
+    ignored_folder_tags: ['无码'],
+  });
+  mockSingleMatch(game);
+  vi.mocked(api.job).mockResolvedValue({
+    ...page,
+    changes: [{ ...candidate, folder_tags: { title: 'Game', tags: ['全CG', '无码'] } }],
+  });
+  renderNewImport({ games: [game] });
+  await expandSettings();
+  expect(await screen.findByRole('button', { name: '移除标签 自定义' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '移除标签 全CG' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '移除标签 无码' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '移除标签 全回想' })).toBeNull();
 });

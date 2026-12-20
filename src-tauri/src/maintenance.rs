@@ -1038,6 +1038,8 @@ pub(crate) mod tests {
             play_status: crate::domain::PlayStatus::Unplayed,
             favorite: false,
             tags: vec![],
+            auto_tag_ids: vec![],
+            ignored_folder_tags: vec![],
             aliases: vec![],
             save_paths: vec![],
         }

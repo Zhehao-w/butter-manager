@@ -13,6 +13,7 @@ import { ImportHistory, isImportRecord } from './ImportHistory';
 import { ImportPlanReview } from './ImportPlanReview';
 import type {
   Game,
+  LibraryTag,
   ImportPlan,
   ImportRecoveryIssue,
   ImportSelection,
@@ -76,6 +77,7 @@ function ImportProgress({ page }: { page: JobPage | null }) {
   );
 }
 export function ImportPage({
+  libraryTags = [],
   settings,
   games,
   visible,
@@ -88,6 +90,7 @@ export function ImportPage({
 }: {
   settings: Settings;
   games: Game[];
+  libraryTags?: LibraryTag[];
   visible: boolean;
   locked: boolean;
   onActive: (active: boolean) => void;
@@ -408,12 +411,15 @@ export function ImportPage({
     let unresolvedMatches = 0,
       missingLaunchFiles = 0,
       selectionIssue = '';
-    for (const { install_path: source } of newCandidates) {
+    for (const candidate of newCandidates) {
+      const source = candidate.install_path;
       const choice = choices[source];
       if (!selected.has(source) || !choice) continue;
       const { selection, issue } = prepareSelection(
         choice,
         gamesById.get(choice.existing_id ?? ''),
+        candidate,
+        libraryTags,
       );
       selectionIssue ||= issue;
       validSelections.push(selection);
@@ -422,7 +428,7 @@ export function ImportPage({
       if (!versionFile(choice)) missingLaunchFiles++;
     }
     return { validSelections, unresolvedMatches, missingLaunchFiles, selectionIssue };
-  }, [newCandidates, choices, selected, matches, gamesById, sourcesToConfirm]);
+  }, [newCandidates, choices, selected, matches, gamesById, sourcesToConfirm, libraryTags]);
   const planBlockReason = unresolvedMatches
     ? `还有 ${unresolvedMatches} 项需要确认关联，请选择已有游戏或“改为新游戏”。`
     : missingLaunchFiles
@@ -637,6 +643,7 @@ export function ImportPage({
                   }
                 >
                   <ImportCandidateCard
+                    libraryTags={libraryTags}
                     candidate={candidate}
                     choice={choice}
                     existing={existing}

@@ -113,6 +113,8 @@ pub struct UpdateData {
     old_updated_at: String,
     old_save_paths: Vec<String>,
     #[serde(default)]
+    old_auto_tags: Option<Vec<crate::domain::LibraryTag>>,
+    #[serde(default)]
     ready_digest: Option<String>,
     #[serde(default)]
     rollback_id: Option<String>,
@@ -622,6 +624,8 @@ fn dummy_game() -> Game {
         play_status: Default::default(),
         favorite: false,
         tags: vec![],
+        auto_tag_ids: vec![],
+        ignored_folder_tags: vec![],
         aliases: vec![],
         save_paths: vec![],
     }
@@ -1692,6 +1696,13 @@ impl ImportStore {
             old_digest: String::new(),
             old_updated_at: game.updated_at.clone(),
             old_save_paths: game.save_paths.clone(),
+            old_auto_tags: Some(
+                game.tags
+                    .iter()
+                    .filter(|t| game.auto_tag_ids.contains(&t.id))
+                    .cloned()
+                    .collect(),
+            ),
             ready_digest: None,
             rollback_id: None,
             rollback_saves: vec![],
@@ -2048,7 +2059,7 @@ impl ImportStore {
                 &update.old,
                 &configuration(&item)?,
                 item.association_memory.as_ref(),
-                item.candidate.folder_tags.as_ref(),
+                Some(&item),
             )?;
             plan.items[index].registered_id = Some(item.game_id.clone());
             self.checkpoint(plan, index, "update_cleanup")?;
@@ -2531,6 +2542,7 @@ impl ImportStore {
                 &operation,
                 &configuration(&item)?,
                 &update.old,
+                update.old_auto_tags.as_deref(),
             )?;
             plan.items[index]
                 .update

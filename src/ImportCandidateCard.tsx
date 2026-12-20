@@ -7,10 +7,12 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { GameTags } from './LibraryOrganization';
+import { GameTags, TagEditor, tagKey } from './LibraryOrganization';
 import { api } from './api';
 import {
   importLaunch,
+  importTags,
+  changeImportTags,
   importQsp,
   needsAssociation,
   versionFile,
@@ -22,7 +24,7 @@ import { supportsLaunchArguments } from './launchArguments';
 import { displayVersion, formatTime, launchFileKind, updateHint } from './library';
 import { EngineSelect } from './EngineSelect';
 import { BrowseButton, Icon } from './ui';
-import type { Game, ImportMatch, ScanCandidate } from './types';
+import type { Game, LibraryTag, ImportMatch, ScanCandidate } from './types';
 
 const capsuleTitle = (title: string) => {
   const characters = Array.from(title);
@@ -165,6 +167,7 @@ function ImportSettings({
 }
 
 export function ImportCandidateCard({
+  libraryTags,
   candidate,
   choice,
   existing,
@@ -179,6 +182,7 @@ export function ImportCandidateCard({
   onError,
   ...association
 }: AssociationActions & {
+  libraryTags: LibraryTag[];
   candidate: ScanCandidate;
   choice: ImportDraft;
   existing?: Game;
@@ -193,6 +197,11 @@ export function ImportCandidateCard({
   onError: (message: string) => void;
 }) {
   const source = candidate.install_path;
+  const { tags, automatic } = importTags(choice, candidate, existing);
+  const options = [...libraryTags];
+  for (const name of candidate.folder_tags?.tags ?? []) {
+    if (!options.some((tag) => tagKey(tag.name) === tagKey(name))) options.push({ id: '', name });
+  }
   const associationIssue = needsAssociation(choice, sourceReplaced, recommendations);
   const hint = existing ? updateHint(choice.version, existing.current_version) : '';
   const sameVersion = hint === '同版本';
@@ -211,6 +220,7 @@ export function ImportCandidateCard({
   const invalidTarget = toolLaunch && launchFileKind(choice.executable) !== 'exe';
   const mtoolIssue = invalidTarget || (toolLaunch && !hasMtool);
   const issues = [
+    ...(tags.length > 32 ? ['每个游戏最多关联 32 个标签，请移除多余的标签。'] : []),
     ...(associationIssue ? ['发现可能已有的游戏，请选择关联或明确按新游戏导入。'] : []),
     ...(saveIssue ? ['旧游戏未配置存档位置：请先在游戏详情添加位置，或选择使用新包存档。'] : []),
     ...(toolLaunch && choice.engine === 'RPG Developer Bakin' && strategy !== 'BAKIN'
@@ -258,7 +268,7 @@ export function ImportCandidateCard({
           onChange={(e) => onSelect(e.target.checked)}
         />
         <strong title={choice.title}>{choice.title}</strong>
-        {candidate.folder_tags && <GameTags tags={candidate.folder_tags.tags} />}
+        <GameTags tags={tags} />
         <span className="mode" data-import-status={importStatus}>
           {importStatusLabels[importStatus]}
         </span>
@@ -337,7 +347,7 @@ export function ImportCandidateCard({
       <ImportSettings attention={!!issues.length} preview={summary}>
         <ImportSettingSection
           title="基本信息"
-          attention={!choice.title.trim() || !choice.target_name.trim()}
+          attention={!choice.title.trim() || !choice.target_name.trim() || tags.length > 32}
         >
           <div className="form-grid import-edit-grid">
             <label>
@@ -392,6 +402,15 @@ export function ImportCandidateCard({
               />
             </label>
           </div>
+          <TagEditor
+            tags={tags}
+            available={options}
+            disabled={disabled}
+            automatic={automatic}
+            value={choice.tagInput ?? ''}
+            onInput={(tagInput) => update({ tagInput })}
+            onChange={(next) => update({ tag_changes: changeImportTags(choice, tags, next) })}
+          />
           <div className="import-row-meta">
             <span className="muted">
               修改时间：

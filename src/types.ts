@@ -99,6 +99,8 @@ export interface Game {
   play_status: PlayStatus;
   favorite: boolean;
   tags: LibraryTag[];
+  auto_tag_ids?: string[];
+  ignored_folder_tags?: string[];
   aliases: string[];
   save_paths: string[];
 }
@@ -298,6 +300,7 @@ export interface RegistrationSelection {
 }
 
 export interface ImportSelection {
+  tag_changes?: { added: LibraryTag[]; removed: string[] };
   mtool_strategy?: MToolStrategy;
   // Omitted/null inherits; an empty string clears.
   launch_arguments?: string | null;

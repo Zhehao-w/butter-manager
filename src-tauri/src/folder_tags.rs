@@ -9,6 +9,13 @@ pub struct FolderTags {
 }
 
 impl FolderTags {
+    pub fn missing_keys(&self, game: Option<&crate::domain::Game>) -> Vec<String> {
+        self.tags
+            .iter()
+            .map(|name| normalize_alias(name))
+            .filter(|key| !game.is_some_and(|g| g.ignored_folder_tags.contains(key)))
+            .collect()
+    }
     pub fn missing(&self, game: &crate::domain::Game) -> Vec<String> {
         let current: std::collections::HashSet<_> = game
             .tags
@@ -17,7 +24,10 @@ impl FolderTags {
             .collect();
         self.tags
             .iter()
-            .filter(|name| !current.contains(&normalize_alias(name)))
+            .filter(|name| {
+                let key = normalize_alias(name);
+                !current.contains(&key) && !game.ignored_folder_tags.contains(&key)
+            })
             .cloned()
             .collect()
     }

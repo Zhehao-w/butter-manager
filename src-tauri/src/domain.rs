@@ -162,6 +162,10 @@ pub struct Game {
     pub favorite: bool,
     #[serde(default)]
     pub tags: Vec<LibraryTag>,
+    #[serde(default)]
+    pub auto_tag_ids: Vec<String>,
+    #[serde(default)]
+    pub ignored_folder_tags: Vec<String>,
     pub aliases: Vec<String>,
     pub save_paths: Vec<String>,
 }

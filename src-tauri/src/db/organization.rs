@@ -5,7 +5,7 @@ use rusqlite::{params, OptionalExtension, Transaction};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
-fn tag_name(value: &str) -> Result<(&str, String)> {
+pub(crate) fn tag_name(value: &str) -> Result<(&str, String)> {
     let name = value.trim();
     if name.is_empty() || name.chars().count() > 40 || name.chars().any(char::is_control) {
         return Err(Error::Validation(
@@ -52,6 +52,17 @@ impl Database {
             for row in rows {
                 let (id, tag) = row?;
                 games[index[&id]].tags.push(tag);
+            }
+            let sql = format!("SELECT game_id,name_key,tag_id FROM folder_tag_state WHERE game_id IN ({}) ORDER BY name_key", vec!["?";chunk.len()].join(","));
+            let mut statement = self.connection.prepare(&sql)?;
+            let mut rows = statement.query(rusqlite::params_from_iter(chunk))?;
+            while let Some(row) = rows.next()? {
+                let game = &mut games[index[row.get::<_, String>(0)?.as_str()]];
+                if let Some(id) = row.get::<_, Option<String>>(2)? {
+                    game.auto_tag_ids.push(id);
+                } else {
+                    game.ignored_folder_tags.push(row.get(1)?);
+                }
             }
         }
         Ok(())
@@ -118,13 +129,19 @@ impl Database {
         if conflict.is_some() {
             return Err(Error::Validation("已有同名标签，请使用其他名称".into()));
         }
-        if self.connection.execute(
+        let tx = self.connection.transaction()?;
+        tx.execute(
+            "UPDATE folder_tag_state SET tag_id=NULL WHERE tag_id=?1 AND name_key<>?2",
+            params![id, key],
+        )?;
+        if tx.execute(
             "UPDATE library_tags SET name=?2,name_key=?3 WHERE id=?1",
             params![id, name, key],
         )? != 1
         {
             return Err(Error::Validation("标签已不存在，请刷新后重试".into()));
         }
+        tx.commit()?;
         Ok(())
     }
 
@@ -154,11 +171,63 @@ impl Database {
         tags: &[String],
     ) -> Result<()> {
         for name in tags {
+            let key = normalize_alias(name);
+            if tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM folder_tag_state WHERE game_id=?1 AND name_key=?2)",
+                params![game_id, key],
+                |r| r.get::<_, bool>(0),
+            )? {
+                continue;
+            }
             let id = Self::ensure_tag(tx, name)?;
-            tx.execute(
+            // A manual assignment with the same name stays manual.
+            if tx.execute(
                 "INSERT OR IGNORE INTO game_tags(game_id,tag_id) VALUES(?1,?2)",
                 params![game_id, id],
+            )? != 0
+            {
+                tx.execute(
+                    "INSERT INTO folder_tag_state(game_id,name_key,tag_id) VALUES(?1,?2,?3)",
+                    params![game_id, key, id],
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn clear_auto_tags(tx: &Transaction<'_>, game_id: &str) -> Result<()> {
+        tx.execute("DELETE FROM game_tags WHERE game_id=?1 AND tag_id IN (SELECT tag_id FROM folder_tag_state WHERE game_id=?1)",[game_id])?;
+        tx.execute(
+            "DELETE FROM folder_tag_state WHERE game_id=?1 AND tag_id IS NOT NULL",
+            [game_id],
+        )?;
+        Ok(())
+    }
+
+    pub(super) fn apply_import_tags(
+        tx: &Transaction<'_>,
+        game_id: &str,
+        labels: &[String],
+        changes: &crate::importer::TagChanges,
+    ) -> Result<()> {
+        Self::clear_auto_tags(tx, game_id)?;
+        for name in &changes.removed {
+            let (_, key) = tag_name(name)?;
+            tx.execute("DELETE FROM game_tags WHERE game_id=?1 AND tag_id IN (SELECT id FROM library_tags WHERE name_key=?2)",params![game_id,key])?;
+            tx.execute(
+                "INSERT OR IGNORE INTO folder_tag_state(game_id,name_key) VALUES(?1,?2)",
+                params![game_id, key],
             )?;
+        }
+        Self::assign_tags(tx, game_id, &changes.added)?;
+        Self::add_folder_tags(tx, game_id, labels)?;
+        if tx.query_row(
+            "SELECT count(*) FROM game_tags WHERE game_id=?1",
+            [game_id],
+            |r| r.get::<_, usize>(0),
+        )? > 32
+        {
+            return Err(Error::Validation("每个游戏最多关联 32 个标签".into()));
         }
         Ok(())
     }
@@ -172,6 +241,12 @@ impl Database {
             return Err(Error::Validation("每个游戏最多关联 32 个标签".into()));
         }
         tx.execute("DELETE FROM game_tags WHERE game_id=?1", [game_id])?;
+        Self::assign_tags(tx, game_id, tags)?;
+        tx.execute("UPDATE folder_tag_state SET tag_id=NULL WHERE game_id=?1 AND tag_id NOT IN (SELECT tag_id FROM game_tags WHERE game_id=?1)",[game_id])?;
+        Ok(())
+    }
+
+    fn assign_tags(tx: &Transaction<'_>, game_id: &str, tags: &[LibraryTag]) -> Result<()> {
         for tag in tags {
             let id = if tag.id.is_empty() {
                 Self::ensure_tag(tx, &tag.name)?
@@ -217,8 +292,37 @@ mod tests {
         );
         db.edit_game(draft).unwrap()
     }
+    #[test]
+    fn schema_15_tags_remain_manual_even_if_the_folder_matches() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("isolated.db");
+        let mut db = Database::open(&path).unwrap();
+        insert(&db, "a");
+        let tags = assign(&mut db, "a", &["全CG"]).tags;
+        db.connection
+            .execute_batch("DROP TABLE folder_tag_state; PRAGMA user_version=15;")
+            .unwrap();
+        drop(db);
+        let mut db = Database::open(&path).unwrap();
+        assert_eq!(schema(&path), 16);
+        let tx = db.connection.transaction().unwrap();
+        Database::apply_import_tags(
+            &tx,
+            "a",
+            &["全CG".into(), "无码".into()],
+            &Default::default(),
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        assert_eq!(db.game("a").unwrap().auto_tag_ids.len(), 1);
+        let tx = db.connection.transaction().unwrap();
+        Database::apply_import_tags(&tx, "a", &[], &Default::default()).unwrap();
+        tx.commit().unwrap();
+        assert_eq!(db.game("a").unwrap().tags, tags);
+    }
+
     fn downgrade_to_12(db: &Database) {
-        db.connection.execute_batch("ALTER TABLE games DROP COLUMN mtool_strategy;ALTER TABLE games DROP COLUMN launch_arguments;DROP TABLE game_tags;DROP TABLE library_tags;ALTER TABLE games DROP COLUMN favorite;PRAGMA user_version=12;").unwrap();
+        db.connection.execute_batch("DROP TABLE folder_tag_state;ALTER TABLE games DROP COLUMN mtool_strategy;ALTER TABLE games DROP COLUMN launch_arguments;DROP TABLE game_tags;DROP TABLE library_tags;ALTER TABLE games DROP COLUMN favorite;PRAGMA user_version=12;").unwrap();
     }
     fn schema(path: &Path) -> i64 {
         rusqlite::Connection::open(path)
@@ -273,7 +377,7 @@ mod tests {
             .unwrap();
         drop(connection);
         let db = Database::open(&path).unwrap();
-        assert_eq!(schema(&path), 15);
+        assert_eq!(schema(&path), 16);
         assert_eq!(serde_json::to_value(db.games().unwrap()).unwrap(), before);
         assert_eq!(db.launch_history("a").unwrap(), history);
         assert_eq!(
@@ -343,7 +447,7 @@ mod tests {
         db.clear_library().unwrap();
         assert!(db.library_tags().unwrap().is_empty());
         assert!(db.games().unwrap().is_empty());
-        assert_eq!(schema(&path), 15);
+        assert_eq!(schema(&path), 16);
         assert!(!db
             .connection
             .prepare("PRAGMA foreign_key_check")
@@ -374,7 +478,8 @@ mod tests {
             .unwrap();
         db.commit_version("a", "operation", &old, &new).unwrap();
         assert_eq!(db.game("a").unwrap().play_status, PlayStatus::Completed);
-        db.rollback_version("a", "operation", &new, &old).unwrap();
+        db.rollback_version("a", "operation", &new, &old, None)
+            .unwrap();
         let launched = db.record_launch("a").unwrap();
         assert!(launched.favorite);
         assert_eq!(launched.tags, tags);

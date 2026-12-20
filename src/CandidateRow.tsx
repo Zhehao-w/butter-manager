@@ -68,7 +68,9 @@ export function CandidateRow({
             onChange={(event) => onToggle(event.target.checked)}
           />
           <strong title={candidate.suggested_title}>{title}</strong>
-          {candidate.folder_tags && <GameTags tags={candidate.folder_tags.tags} />}
+          {candidate.folder_tags && (
+            <GameTags tags={registeredGame?.tags ?? candidate.folder_tags.tags} />
+          )}
         </label>
         <span className="muted">
           {candidate.registered_id ? '已入库' : statusText[candidate.status]}

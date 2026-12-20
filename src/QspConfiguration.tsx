@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { api } from './api';
-import { BrowseButton } from './ui';
+import { PathInput } from './ui';
 import type { ExternalPlayer, QspDetection } from './types';
 
 export function QspConfiguration({
@@ -41,19 +41,16 @@ export function QspConfiguration({
     <div className="form-grid full qsp-configuration">
       <label className="full">
         QSP 播放器（游戏目录内 EXE）
-        <div className="path-input">
-          <input
-            aria-label="QSP 播放器"
-            list={`${id}-players`}
-            value={player || ''}
-            placeholder="未配置，可入库后再选择"
-            disabled={disabled || choosing}
-            onChange={(e) => onChange(e.target.value.trim() || null, config)}
-          />
-          <BrowseButton disabled={disabled || choosing} onClick={() => void browse('exe')}>
-            更改播放器…
-          </BrowseButton>
-        </div>
+        <PathInput
+          aria-label="QSP 播放器"
+          list={`${id}-players`}
+          value={player || ''}
+          placeholder="未配置，可入库后再选择"
+          disabled={disabled || choosing}
+          onChange={(e) => onChange(e.target.value.trim() || null, config)}
+          browseLabel="更改播放器…"
+          onBrowse={() => void browse('exe')}
+        />
         <datalist id={`${id}-players`}>
           {detection?.players.map((file) => (
             <option key={file} value={file} />
@@ -62,21 +59,18 @@ export function QspConfiguration({
       </label>
       <label className="full">
         QSP 主游戏文件（相对游戏目录）
-        <div className="path-input">
-          <input
-            aria-label="QSP 主游戏文件"
-            list={`${id}-files`}
-            value={config.game_file || ''}
-            placeholder="请选择 .qsp 文件"
-            disabled={disabled || choosing}
-            onChange={(e) =>
-              onChange(player, { ...config, game_file: e.target.value.trim() || null })
-            }
-          />
-          <BrowseButton disabled={disabled || choosing} onClick={() => void browse('qsp')}>
-            更改 QSP 文件…
-          </BrowseButton>
-        </div>
+        <PathInput
+          aria-label="QSP 主游戏文件"
+          list={`${id}-files`}
+          value={config.game_file || ''}
+          placeholder="请选择 .qsp 文件"
+          disabled={disabled || choosing}
+          onChange={(e) =>
+            onChange(player, { ...config, game_file: e.target.value.trim() || null })
+          }
+          browseLabel="更改 QSP 文件…"
+          onBrowse={() => void browse('qsp')}
+        />
         <datalist id={`${id}-files`}>
           {detection?.game_files.map((file) => (
             <option key={file} value={file} />

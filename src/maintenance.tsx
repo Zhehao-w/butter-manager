@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from './api';
 import { QspConfiguration } from './QspConfiguration';
 import { localQsp } from './qsp';
-import { BrowseButton, CardTitle, Modal } from './ui';
+import { PathInput, BrowseButton, CardTitle, Modal } from './ui';
 import { DeleteGameDialog } from './DeleteGameDialog';
 import { launchFileKind, launchFileParent } from './library';
 import type { Game, DeleteReport, LibraryPathCheck, RelocateGame } from './types';
@@ -63,6 +63,19 @@ export function RelocationEditor({
       stale = true;
     };
   }, [game.id, path]);
+  function changeFile(file: string | null) {
+    setPlan((current) => {
+      if (!current) return current;
+      const exe = file && launchFileKind(file) === 'exe';
+      return {
+        ...current,
+        main_executable: file,
+        working_directory: launchFileParent(file),
+        launch_type: file && !exe ? 'DIRECT' : current.launch_type,
+        mtool_target_exe: current.launch_type === 'MTOOL' && exe ? file : current.mtool_target_exe,
+      };
+    });
+  }
   async function run(action: () => Promise<void>) {
     setBusy(true);
     onBusy?.(true);
@@ -108,48 +121,18 @@ export function RelocationEditor({
           ) : (
             <label className="relocation-field">
               新目录启动文件
-              <div className="path-input">
-                <input
-                  value={plan.main_executable || ''}
-                  placeholder="可留待详情配置"
-                  onChange={(event) => {
-                    const file = event.target.value.trim() || null;
-                    setPlan({
-                      ...plan,
-                      main_executable: file,
-                      working_directory: launchFileParent(file),
-                      launch_type:
-                        file && launchFileKind(file) !== 'exe' ? 'DIRECT' : plan.launch_type,
-                      mtool_target_exe:
-                        plan.launch_type === 'MTOOL' && file && launchFileKind(file) === 'exe'
-                          ? file
-                          : plan.mtool_target_exe,
-                    });
-                  }}
-                />
-                <BrowseButton
-                  type="button"
-                  onClick={() =>
-                    void run(async () => {
-                      const file = await api.chooseLaunchFile(plan.install_path);
-                      if (!file) return;
-                      setPlan({
-                        ...plan,
-                        main_executable: file,
-                        working_directory: launchFileParent(file),
-                        launch_type:
-                          file && launchFileKind(file) !== 'exe' ? 'DIRECT' : plan.launch_type,
-                        mtool_target_exe:
-                          plan.launch_type === 'MTOOL' && launchFileKind(file) === 'exe'
-                            ? file
-                            : plan.mtool_target_exe,
-                      });
-                    })
-                  }
-                >
-                  浏览启动文件…
-                </BrowseButton>
-              </div>
+              <PathInput
+                value={plan.main_executable || ''}
+                placeholder="可留待详情配置"
+                onChange={(event) => changeFile(event.target.value.trim() || null)}
+                browseLabel="浏览启动文件…"
+                onBrowse={() =>
+                  void run(async () => {
+                    const file = await api.chooseLaunchFile(plan.install_path);
+                    if (file) changeFile(file);
+                  })
+                }
+              />
             </label>
           )}
           <label className="relocation-field">

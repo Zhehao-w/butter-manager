@@ -8,7 +8,13 @@ import {
   type ReactNode,
 } from 'react';
 import { api } from './api';
-import { importLaunch, importQsp, type ImportDraft } from './importDraft';
+import {
+  importLaunch,
+  importQsp,
+  needsAssociation,
+  versionFile,
+  type ImportDraft,
+} from './importDraft';
 import { ImportAssociation, type AssociationActions } from './ImportAssociation';
 import { ImportLaunchFields } from './ImportLaunchFields';
 import { supportsLaunchArguments } from './launchArguments';
@@ -27,43 +33,6 @@ const importStatusLabels = {
   same: '已有同版本',
   pending: '待确认关联',
 };
-
-// Keep form controls mounted so folding a card never discards edits.
-function ImportDisclosure({
-  title,
-  attention = false,
-  preview,
-  children,
-}: {
-  title: string;
-  attention?: boolean;
-  preview?: ReactNode;
-  children: ReactNode;
-}) {
-  const [open, setOpen] = useState(attention);
-  const contentId = useId();
-  useEffect(() => {
-    if (attention) setOpen(true);
-  }, [attention]);
-  return (
-    <div className="import-disclosure">
-      {preview}
-      <button
-        className="import-disclosure-toggle"
-        aria-expanded={open}
-        aria-controls={contentId}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <Icon name="next" size={14} />
-        {title === '展开设置' && open ? '收起设置' : title}
-        {attention && <span className="import-attention-dot" aria-hidden="true" />}
-      </button>
-      <div id={contentId} hidden={!open} inert={!open} className="import-disclosure-content">
-        {children}
-      </div>
-    </div>
-  );
-}
 
 type ImportSettingSectionProps = { title: string; attention?: boolean; children: ReactNode };
 function ImportSettingSection({ children }: ImportSettingSectionProps) {
@@ -97,6 +66,7 @@ function ImportCardIssues({ issues, linked }: { issues: string[]; linked: boolea
   );
 }
 
+// Keep form controls mounted so folding a card never discards edits.
 function ImportSettings({
   preview,
   attention,
@@ -106,70 +76,90 @@ function ImportSettings({
   attention: boolean;
   children: ReactNode;
 }) {
-  const sections = Children.toArray(children).filter(isValidElement<ImportSettingSectionProps>);
-  const [active, setActive] = useState(
-    sections.find((section) => section.props.attention)?.props.title || sections[0]?.props.title,
-  );
-  const attentionKey = sections
-    .filter((section) => section.props.attention)
-    .map((section) => section.props.title)
-    .join('|');
-  const id = useId();
+  const [open, setOpen] = useState(attention);
+  const contentId = useId();
   useEffect(() => {
-    if (attentionKey) setActive(attentionKey.split('|')[0]);
-  }, [attentionKey]);
+    if (attention) setOpen(true);
+  }, [attention]);
+  const sections = Children.toArray(children).filter(isValidElement<ImportSettingSectionProps>);
+  const attentionTab = sections.find((section) => section.props.attention)?.props.title;
+  const [active, setActive] = useState(attentionTab);
+  const pickedTab = useRef(false);
+  function selectTab(title: string) {
+    pickedTab.current = true;
+    setActive(title);
+  }
+  useEffect(() => {
+    if (attentionTab && !pickedTab.current) setActive(attentionTab);
+  }, [attentionTab]);
+
+  const id = useId();
+  // Highlight new issues without moving away from a tab the user selected.
   const selected = sections.some((section) => section.props.title === active)
     ? active
-    : sections[0]?.props.title;
+    : (attentionTab ?? sections[0]?.props.title);
   return (
-    <ImportDisclosure title="展开设置" preview={preview} attention={attention}>
-      <div className="import-settings-tabs" role="tablist" aria-label="游戏导入设置">
+    <div className="import-disclosure">
+      {preview}
+      <button
+        className="import-disclosure-toggle"
+        aria-expanded={open}
+        aria-controls={contentId}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <Icon name="next" size={14} />
+        {open ? '收起设置' : '展开设置'}
+        {attention && <span className="import-attention-dot" aria-hidden="true" />}
+      </button>
+      <div id={contentId} hidden={!open} inert={!open} className="import-disclosure-content">
+        <div className="import-settings-tabs" role="tablist" aria-label="游戏导入设置">
+          {sections.map((section, index) => (
+            <button
+              key={section.props.title}
+              id={`${id}-tab-${index}`}
+              role="tab"
+              aria-selected={section.props.title === selected}
+              aria-controls={`${id}-panel-${index}`}
+              tabIndex={section.props.title === selected ? 0 : -1}
+              onClick={() => selectTab(section.props.title)}
+              onKeyDown={(event) => {
+                const next =
+                  event.key === 'ArrowRight'
+                    ? (index + 1) % sections.length
+                    : event.key === 'ArrowLeft'
+                      ? (index + sections.length - 1) % sections.length
+                      : event.key === 'Home'
+                        ? 0
+                        : event.key === 'End'
+                          ? sections.length - 1
+                          : null;
+                if (next == null) return;
+                event.preventDefault();
+                selectTab(sections[next].props.title);
+                document.getElementById(`${id}-tab-${next}`)?.focus();
+              }}
+            >
+              {section.props.title}
+              {section.props.attention && (
+                <span className="import-attention-dot" aria-hidden="true" />
+              )}
+            </button>
+          ))}
+        </div>
         {sections.map((section, index) => (
-          <button
+          <div
             key={section.props.title}
-            id={`${id}-tab-${index}`}
-            role="tab"
-            aria-selected={section.props.title === selected}
-            aria-controls={`${id}-panel-${index}`}
-            tabIndex={section.props.title === selected ? 0 : -1}
-            onClick={() => setActive(section.props.title)}
-            onKeyDown={(event) => {
-              const next =
-                event.key === 'ArrowRight'
-                  ? (index + 1) % sections.length
-                  : event.key === 'ArrowLeft'
-                    ? (index + sections.length - 1) % sections.length
-                    : event.key === 'Home'
-                      ? 0
-                      : event.key === 'End'
-                        ? sections.length - 1
-                        : null;
-              if (next == null) return;
-              event.preventDefault();
-              setActive(sections[next].props.title);
-              document.getElementById(`${id}-tab-${next}`)?.focus();
-            }}
+            id={`${id}-panel-${index}`}
+            role="tabpanel"
+            aria-labelledby={`${id}-tab-${index}`}
+            hidden={section.props.title !== selected}
+            className="import-settings-panel"
           >
-            {section.props.title}
-            {section.props.attention && (
-              <span className="import-attention-dot" aria-hidden="true" />
-            )}
-          </button>
+            {section.props.children}
+          </div>
         ))}
       </div>
-      {sections.map((section, index) => (
-        <div
-          key={section.props.title}
-          id={`${id}-panel-${index}`}
-          role="tabpanel"
-          aria-labelledby={`${id}-tab-${index}`}
-          hidden={section.props.title !== selected}
-          className="import-settings-panel"
-        >
-          {section.props.children}
-        </div>
-      ))}
-    </ImportDisclosure>
+    </div>
   );
 }
 
@@ -202,8 +192,7 @@ export function ImportCandidateCard({
   onError: (message: string) => void;
 }) {
   const source = candidate.install_path;
-  const associationIssue =
-    (sourceReplaced || !!recommendations.length) && !choice.existing_id && !choice.new_override;
+  const associationIssue = needsAssociation(choice, sourceReplaced, recommendations);
   const hint = existing ? updateHint(choice.version, existing.current_version) : '';
   const sameVersion = hint === '同版本';
   const importStatus = associationIssue
@@ -218,7 +207,8 @@ export function ImportCandidateCard({
   const launch = importLaunch(choice, existing);
   const { strategy, launchArguments } = launch;
   const hasLaunchArguments = supportsLaunchArguments(choice) && !!launchArguments.trim();
-  const mtoolIssue = toolLaunch && (!hasMtool || launchFileKind(choice.executable) !== 'exe');
+  const invalidTarget = toolLaunch && launchFileKind(choice.executable) !== 'exe';
+  const mtoolIssue = invalidTarget || (toolLaunch && !hasMtool);
   const issues = [
     ...(associationIssue ? ['发现可能已有的游戏，请选择关联或明确按新游戏导入。'] : []),
     ...(saveIssue ? ['旧游戏未配置存档位置：请先在游戏详情添加位置，或选择使用新包存档。'] : []),
@@ -226,9 +216,7 @@ export function ImportCandidateCard({
       ? ['已识别 Bakin，建议在启动配置中选择「Bakin 专用启动」。']
       : []),
     ...(toolLaunch && !hasMtool ? ['请先配置公共 MTool，或取消公共 MTool 启动。'] : []),
-    ...(toolLaunch && launchFileKind(choice.executable) !== 'exe'
-      ? ['MTool 需要有效的游戏 EXE，请调整启动文件。']
-      : []),
+    ...(invalidTarget ? ['MTool 需要有效的游戏 EXE，请调整启动文件。'] : []),
     ...(choice.external_player
       ? !choice.external_player.game_file
         ? ['请选择 QSP 主游戏文件。']
@@ -338,6 +326,11 @@ export function ImportCandidateCard({
           </span>
         )}
       </div>
+      {choice.versionError && (
+        <p className="error" role="alert">
+          版本识别失败，请手动填写版本。{choice.versionError}
+        </p>
+      )}
       <ImportCardIssues issues={issues} linked={!!choice.existing_id} />
       <ImportSettings attention={!!issues.length} preview={summary}>
         <ImportSettingSection
@@ -371,7 +364,6 @@ export function ImportCandidateCard({
                   update({
                     version: e.target.value,
                     versionManual: true,
-                    versionRequest: undefined,
                   })
                 }
               />
@@ -417,13 +409,7 @@ export function ImportCandidateCard({
             </details>
           )}
         </ImportSettingSection>
-        <ImportSettingSection
-          title="启动配置"
-          attention={
-            mtoolIssue ||
-            (choice.external_player ? !choice.external_player.game_file : !choice.executable)
-          }
-        >
+        <ImportSettingSection title="启动配置" attention={mtoolIssue || !versionFile(choice)}>
           <ImportLaunchFields
             candidate={candidate}
             choice={choice}

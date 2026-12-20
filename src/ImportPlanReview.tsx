@@ -1,3 +1,4 @@
+import { supportsLaunchArguments } from './launchArguments';
 import { pathKey } from './paths';
 import { MtoolCleanupStatus } from './ImportHistory';
 import { updateHint, launchFileKind, displayVersion } from './library';
@@ -148,10 +149,9 @@ export function ImportPlanReview({
                 ) : (
                   <p className="path">目标：{item.target}</p>
                 )}
-                {!selection.mtool &&
-                  !selection.external_player &&
-                  launchFileKind(selection.executable) === 'exe' &&
-                  launchArguments?.trim() && <p className="path">启动参数：{launchArguments}</p>}
+                {supportsLaunchArguments(selection) && launchArguments?.trim() && (
+                  <p className="path">启动参数：{launchArguments}</p>
+                )}
                 {item.blockers.map((blocker, index) => (
                   <p className="error" role="alert" key={index}>
                     {blocker}

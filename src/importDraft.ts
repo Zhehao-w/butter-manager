@@ -1,11 +1,12 @@
 import { suggestedMtoolStrategy } from './scan';
 import { qspConfig, qspLaunch, suggestedPlayer } from './qsp';
 import { launchArgumentsError, supportsLaunchArguments } from './launchArguments';
-import type { Game, ImportSelection, ScanCandidate } from './types';
+import type { Game, ImportMatch, ImportSelection, ScanCandidate } from './types';
 
 export type ImportDraft = ImportSelection & {
   versionManual?: boolean;
   versionRequest?: symbol;
+  versionError?: string;
   strategyManual?: boolean;
   beforeQsp?: Pick<ImportSelection, 'executable' | 'mtool'>;
 };
@@ -32,6 +33,28 @@ export function initialSelection(c: ScanCandidate): ImportSelection {
     preserve_saves: true,
     saves_confirmed: false,
   };
+}
+
+export function mergeCandidate(candidate: ScanCandidate, draft?: ImportDraft): ImportDraft {
+  if (!draft) return initialSelection(candidate);
+  if (
+    draft.engine_override ||
+    draft.executable !== suggestedPlayer(candidate) ||
+    draft.engine !== 'Unknown' ||
+    candidate.engine === 'Unknown'
+  )
+    return draft;
+  return {
+    ...draft,
+    engine: candidate.engine,
+    ...(!draft.strategyManual && candidate.engine === 'RPG Developer Bakin'
+      ? { mtool_strategy: 'BAKIN' as const }
+      : {}),
+  };
+}
+
+export function needsAssociation(choice: ImportDraft, replaced: boolean, matches?: ImportMatch[]) {
+  return !choice.existing_id && !choice.new_override && (replaced || !!matches?.length);
 }
 
 // Undefined inherits an installed value. An explicit empty string clears it.
@@ -69,9 +92,10 @@ export function associate(
     (candidate
       ? candidate.engine === 'Unknown' && draft.executable === suggestedPlayer(candidate)
       : draft.engine === 'Unknown');
-  const keepStrategy =
-    draft.strategyManual ||
-    (draft.mtool_strategy === 'BAKIN' && draft.engine === 'RPG Developer Bakin');
+  // Switching targets clears overrides tied to the previous installation.
+  const strategyManual = !draft.existing_id && draft.strategyManual;
+  const detectedBakin =
+    !draft.engine_override && draft.engine === 'RPG Developer Bakin' && !inheritEngine;
   return {
     ...draft,
     ...inheritedLaunch,
@@ -81,11 +105,14 @@ export function associate(
     saves_confirmed: false,
     preserve_saves: true,
     engine: inheritEngine ? (installed?.engine ?? 'Unknown') : draft.engine,
-    mtool_strategy: keepStrategy
+    strategyManual,
+    mtool_strategy: strategyManual
       ? draft.mtool_strategy
-      : id
-        ? undefined
-        : suggestedMtoolStrategy(candidate),
+      : detectedBakin
+        ? 'BAKIN'
+        : id
+          ? undefined
+          : suggestedMtoolStrategy(candidate),
   };
 }
 
@@ -106,6 +133,7 @@ export function prepareSelection(draft: ImportDraft, installed?: Game) {
   const {
     versionManual: _,
     versionRequest,
+    versionError: _error,
     beforeQsp: _qsp,
     strategyManual: _manual,
     ...selection

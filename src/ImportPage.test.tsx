@@ -72,6 +72,19 @@ const props = () => ({
   onError: vi.fn(),
   onOpenGame: vi.fn(),
 });
+function mockSingleMatch(game: Game, version = game.current_version) {
+  vi.mocked(api.importMatches).mockResolvedValue({
+    [candidate.install_path]: [
+      {
+        id: game.id,
+        title: game.display_title,
+        version,
+        path: game.install_path,
+        reason: '名称一致',
+      },
+    ],
+  });
+}
 function renderNewImport(overrides: Partial<React.ComponentProps<typeof ImportPage>> = {}) {
   const view = render(<ImportPage {...props()} {...overrides} />);
   fireEvent.click(screen.getByRole('button', { name: '添加文件夹' }));
@@ -198,17 +211,7 @@ describe('batch import flow', () => {
       ...page,
       changes: [{ ...candidate, engine: 'RPG Developer Bakin', mtool_detected: true }],
     });
-    vi.mocked(api.importMatches).mockResolvedValue({
-      [candidate.install_path]: [
-        {
-          id: installed.id,
-          title: installed.display_title,
-          version: 'v1',
-          path: installed.install_path,
-          reason: '名称一致',
-        },
-      ],
-    });
+    mockSingleMatch(installed, 'v1');
     renderNewImport({ games: [installed], settings: { ...settings, mtool_root: 'D:/Shared' } });
     await expandSettings('启动配置');
     const select = screen.getByRole('combobox', { name: 'MTool 启动策略' });
@@ -234,17 +237,7 @@ describe('batch import flow', () => {
       mtool_strategy: 'BAKIN',
       save_paths: ['<GAME>/Save'],
     });
-    vi.mocked(api.importMatches).mockResolvedValue({
-      [candidate.install_path]: [
-        {
-          id: installed.id,
-          title: installed.display_title,
-          version: 'v1',
-          path: installed.install_path,
-          reason: '名称一致',
-        },
-      ],
-    });
+    mockSingleMatch(installed, 'v1');
     renderNewImport({
       games: [installed],
       settings: { ...settings, mtool_root: 'D:/Shared Tool' },
@@ -275,18 +268,7 @@ describe('batch import flow', () => {
     'passes explicit arguments and preserves update inheritance: %s',
     async (mode) => {
       const installed = makeGame({ id: 'old-arguments', launch_arguments: '-dx11' });
-      if (mode !== 'new')
-        vi.mocked(api.importMatches).mockResolvedValue({
-          [candidate.install_path]: [
-            {
-              id: installed.id,
-              title: installed.display_title,
-              version: 'v1.0',
-              path: installed.install_path,
-              reason: '名称一致',
-            },
-          ],
-        });
+      if (mode !== 'new') mockSingleMatch(installed, 'v1.0');
       renderNewImport({ games: mode === 'new' ? [] : [installed] });
       await expandSettings('启动配置');
       const input = screen.getByRole('textbox', { name: '启动参数' }) as HTMLInputElement;
@@ -410,9 +392,18 @@ describe('batch import flow', () => {
     const args = screen.getByRole('textbox', { name: '启动参数' }) as HTMLInputElement;
     expect(args.value).toBe('-dx11');
     fireEvent.change(args, { target: { value: '-manual' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: '公共 MTool' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'MTool 启动策略' }), {
+      target: { value: 'BAKIN' },
+    });
     await expandSettings('游戏关联');
     fireEvent.click(screen.getByRole('button', { name: '关联：第二款游戏' }));
     await expandSettings('启动配置');
+    expect(screen.getByRole('combobox', { name: 'MTool 启动策略' })).toHaveProperty(
+      'value',
+      'INJECT',
+    );
+    fireEvent.click(screen.getByRole('checkbox', { name: '公共 MTool' }));
     expect((screen.getByRole('textbox', { name: '启动参数' }) as HTMLInputElement).value).toBe(
       '-dx12',
     );
@@ -440,18 +431,7 @@ describe('batch import flow', () => {
     'opens the source and only the selected associated game folder: %s',
     async (mode) => {
       const existing = makeGame({ id: 'linked-game', install_path: 'E:/Library/Existing' });
-      if (mode === 'associated')
-        vi.mocked(api.importMatches).mockResolvedValue({
-          [candidate.install_path]: [
-            {
-              id: existing.id,
-              title: existing.display_title,
-              version: 'v1.0',
-              path: existing.install_path,
-              reason: '名称一致',
-            },
-          ],
-        });
+      if (mode === 'associated') mockSingleMatch(existing, 'v1.0');
       if (mode === 'failure') vi.mocked(api.openDirectory).mockRejectedValue('来源目录不存在');
       const options = props();
       renderNewImport({ ...options, games: [existing] });
@@ -1207,17 +1187,7 @@ describe('batch import flow', () => {
         working_directory: 'manual-cwd',
         mtool_loader: 'loaders/custom.dll',
       };
-      vi.mocked(api.importMatches).mockResolvedValue({
-        [candidate.install_path]: [
-          {
-            id: installed.id,
-            title: installed.display_title,
-            version: installed.current_version,
-            path: installed.install_path,
-            reason: '名称一致',
-          },
-        ],
-      });
+      mockSingleMatch(installed);
       const options = props();
       renderNewImport({ ...options, games: [installed] });
       await expandSettings('游戏关联');
@@ -1753,6 +1723,7 @@ describe('batch import flow', () => {
             },
       );
       const options = props();
+      if (outcome === 'completed') options.onUpdated.mockRejectedValueOnce('刷新游戏库失败');
       render(<ImportPage {...options} />);
       fireEvent.click(screen.getByRole('button', { name: '添加文件夹' }));
       const unplanned = await screen.findByRole('checkbox', { name: '选择 Other Game' });
@@ -1773,6 +1744,8 @@ describe('batch import flow', () => {
           ).toBe('true'),
         );
         expect(screen.getByRole('article', { name: 'Game v1.2' })).toBeTruthy();
+        await waitFor(() => expect(options.onActive).toHaveBeenLastCalledWith(false));
+        expect(options.onError).toHaveBeenCalledWith('刷新游戏库失败');
         expect(screen.queryByRole('button', { name: /恢复未完成导入/ })).toBeNull();
       } else {
         await waitFor(() => expect(options.onError).toHaveBeenCalledWith('copy failed'));
@@ -1999,6 +1972,44 @@ describe('update engine defaults', () => {
   );
 });
 
+it('only reports a version lookup failure for the current file and discards it after manual input', async () => {
+  const { onError } = props();
+  let rejectOld!: (error: string) => void;
+  vi.mocked(api.suggestVersion)
+    .mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          rejectOld = reject;
+        }),
+    )
+    .mockRejectedValueOnce('新文件读取失败');
+  vi.mocked(api.selectedLaunchEngine).mockResolvedValue('Unity');
+  vi.mocked(api.chooseLaunchFile)
+    .mockResolvedValueOnce('first.exe')
+    .mockResolvedValueOnce('second.exe');
+  renderNewImport({ onError });
+  await expandSettings('启动配置');
+  await waitForEnabledButton('更改启动文件');
+  const browse = screen.getByRole('button', { name: '更改启动文件' });
+  fireEvent.click(browse);
+  await screen.findAllByText('first.exe');
+  await waitForEnabledButton('更改启动文件');
+  fireEvent.click(browse);
+  await screen.findByText(/新文件读取失败/);
+  await expandSettings('基本信息');
+  const version = screen.getByRole('textbox', { name: '版本' });
+  fireEvent.change(version, { target: { value: '手填' } });
+  await act(async () => rejectOld('过期错误'));
+  expect(version).toHaveProperty('value', '手填');
+  expect(screen.queryByText(/新文件读取失败|过期错误/)).toBeNull();
+  expect(onError).not.toHaveBeenCalled();
+  await waitForEnabledButton('预览导入与更新（1）');
+  fireEvent.click(screen.getByRole('button', { name: '预览导入与更新（1）' }));
+  await waitFor(() => expect(api.importPlan).toHaveBeenCalledOnce());
+  const submitted = vi.mocked(api.importPlan).mock.calls[0][1][0];
+  expect(submitted).toMatchObject({ version: '手填', executable: 'second.exe' });
+  expect(submitted).not.toHaveProperty('versionError');
+});
 it('refreshes an inferred version when the executable changes', async () => {
   vi.mocked(api.suggestVersion).mockResolvedValue(['v2.0', 'file_name']);
   vi.mocked(api.selectedLaunchEngine).mockResolvedValue('Unity');

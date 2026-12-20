@@ -1,11 +1,5 @@
-import {
-  associate,
-  initialSelection,
-  leaf,
-  prepareSelection,
-  versionFile,
-  type ImportDraft,
-} from './importDraft';
+import { leaf, prepareSelection, needsAssociation, versionFile } from './importDraft';
+import { useImportDrafts } from './useImportDrafts';
 import { ImportCandidateCard } from './ImportCandidateCard';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStableVirtualizer } from './useStableVirtualizer';
@@ -17,15 +11,12 @@ import { ProgressBar } from './ProgressBar';
 import { ImportDuplicateDialog } from './ImportDuplicateDialog';
 import { ImportHistory, isImportRecord } from './ImportHistory';
 import { ImportPlanReview } from './ImportPlanReview';
-import { suggestedPlayer } from './qsp';
 import type {
   Game,
-  ImportMatch,
   ImportPlan,
   ImportRecoveryIssue,
   ImportSelection,
   ImportSourceDiscovery,
-  ScanCandidate,
   Settings,
   JobPage,
 } from './types';
@@ -106,12 +97,21 @@ export function ImportPage({
   recoveryIssues?: ImportRecoveryIssue[];
 }) {
   const gamesById = indexGames(games);
-  const [candidates, setCandidates] = useState<ScanCandidate[]>([]);
-  const [choices, setChoices] = useState<Record<string, ImportDraft>>({});
-  const sourcesToConfirm = useRef(new Set<string>());
-  const sourceIdentities = useRef(new Map<string, string>());
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [matches, setMatches] = useState<Record<string, ImportMatch[]>>({});
+  const {
+    candidates,
+    choices,
+    selected,
+    matches,
+    sourcesToConfirm,
+    selectSources,
+    removeSources,
+    clearSources,
+    acceptCandidates,
+    acceptMatches,
+    update,
+    changeAssociation,
+    restoreDraft,
+  } = useImportDrafts(gamesById);
   const [scanId, setScanId] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
@@ -160,155 +160,81 @@ export function ImportPage({
     if (visible && scroll.current)
       scroll.current.scrollTop = scrollPositions.current[scrollScope] ?? 0;
   }, [scrollScope, visible, search]);
-  function removeSources(sources: Set<string>) {
-    if (!sources.size) return;
-    for (const source of sources) {
-      sourcesToConfirm.current.delete(source);
-      sourceIdentities.current.delete(source);
+  async function refreshAfterJob(result: JobPage) {
+    planRevision.current++;
+    setRefreshingPlans(true);
+    const refresh = async () => {
+      if (!['import_apply', 'import_withdraw', 'import_rollback'].includes(result.kind)) return;
+      try {
+        await callbacks.current.onUpdated(result.registered_ids);
+      } catch (error) {
+        callbacks.current.onError(String(error));
+      }
+    };
+    const library = refresh();
+    try {
+      const values = await api.importPlans();
+      setPlans(values);
+      if (result.kind === 'import_plan' && result.status === 'completed') {
+        const generated = values.find((p) => p.id === result.id);
+        if (!generated) return;
+        const sources = new Set(generated.items.map((item) => item.selection.source));
+        selectSources(sources, false);
+        openPlanReview(generated);
+      } else if (result.kind === 'import_apply' || result.kind === 'import_rollback') {
+        const applied = values.find((p) => p.id === planId);
+        if (result.kind === 'import_apply' && applied) {
+          removeSources(
+            new Set(
+              applied.items
+                .filter((item) => item.state === 'completed')
+                .map((item) => item.selection.source),
+            ),
+          );
+        }
+        if (applied && ['completed', 'withdrawn'].includes(applied.status)) {
+          switchView('completed');
+        } else if (applied) {
+          openPlanReview(applied, result.error);
+        }
+        if (
+          result.kind === 'import_apply' &&
+          result.status === 'completed' &&
+          applied?.items.some(
+            (item) =>
+              item.state === 'completed' &&
+              item.mtool_cleanup?.targets.some((target) => target.state !== 'recycled'),
+          )
+        )
+          setNotice(
+            '导入操作已完成，部分随包 MTool 尚未清理。请查看导入记录中的原因与未清理内容。',
+          );
+      } else if (result.kind === 'import_withdraw') {
+        const withdrawn = values.find((p) => p.id === planId);
+        if (withdrawn && !['completed', 'withdrawn'].includes(withdrawn.status))
+          openPlanReview(withdrawn, result.error);
+        else if (withdrawn?.items.some(isImportRecord)) switchView('completed');
+      }
+    } catch (error) {
+      callbacks.current.onError(String(error));
+    } finally {
+      await library;
+      setRefreshingPlans(false);
     }
-    const keep = (source: string) => !sources.has(source);
-    function keepEntries<T>(entries: Record<string, T>) {
-      return Object.fromEntries(Object.entries(entries).filter(([source]) => keep(source)));
-    }
-    setCandidates((current) => current.filter((candidate) => keep(candidate.install_path)));
-    setChoices(keepEntries);
-    setMatches(keepEntries);
-    setSelected((current) => new Set([...current].filter(keep)));
   }
   const job = useJob(
     jobId,
-    (changes) => {
-      const replaced = new Set<string>();
-      for (const candidate of changes) {
-        const { install_path: source, import_source_id: nextId } = candidate;
-        if (!nextId) continue;
-        const previous = sourceIdentities.current.get(source);
-        if (previous && previous !== nextId) {
-          replaced.add(source);
-          sourcesToConfirm.current.add(source);
-        }
-        sourceIdentities.current.set(source, nextId);
-      }
-      setCandidates((current) => {
-        const byPath = new Map(current.map((c) => [c.install_path, c]));
-        for (const c of changes) byPath.set(c.install_path, c);
-        return [...byPath.values()];
-      });
-      setChoices((current) => {
-        const next = { ...current };
-        for (const c of changes) {
-          if (!next[c.install_path] || replaced.has(c.install_path))
-            next[c.install_path] = initialSelection(c);
-          else if (
-            !next[c.install_path].engine_override &&
-            next[c.install_path].executable === suggestedPlayer(c) &&
-            next[c.install_path].engine === 'Unknown' &&
-            c.engine !== 'Unknown'
-          )
-            next[c.install_path] = {
-              ...next[c.install_path],
-              engine: c.engine,
-              ...(!next[c.install_path].strategyManual && c.engine === 'RPG Developer Bakin'
-                ? { mtool_strategy: 'BAKIN' as const }
-                : {}),
-            };
-        }
-        return next;
-      });
-      setSelected(
-        (current) =>
-          new Set([
-            ...current,
-            ...changes.filter((c) => !choices[c.install_path]).map((c) => c.install_path),
-          ]),
-      );
-    },
+    acceptCandidates,
     (result) => {
       if (result.kind === 'import_analysis') {
         setMatching(true);
         void api
           .importMatches(result.id)
-          .then((values) => {
-            setMatches(values);
-            setChoices((current) => {
-              const next = { ...current };
-              for (const [source, suggestions] of Object.entries(values))
-                if (
-                  suggestions.length === 1 &&
-                  suggestions[0].auto_associate !== false &&
-                  next[source] &&
-                  !next[source].new_override &&
-                  !sourcesToConfirm.current.has(source) &&
-                  !next[source].existing_id
-                )
-                  next[source] = associate(
-                    next[source],
-                    suggestions[0].id,
-                    gamesById.get(suggestions[0].id),
-                  );
-              return next;
-            });
-          })
+          .then(acceptMatches)
           .catch((e) => callbacks.current.onError(String(e)))
           .finally(() => setMatching(false));
       } else {
-        planRevision.current++;
-        setRefreshingPlans(true);
-        const refresh = ['import_apply', 'import_withdraw', 'import_rollback'].includes(result.kind)
-          ? callbacks.current.onUpdated(result.registered_ids)
-          : undefined;
-        void api
-          .importPlans()
-          .then((values) => {
-            setPlans(values);
-            if (result.kind === 'import_plan' && result.status === 'completed') {
-              const generated = values.find((p) => p.id === result.id);
-              if (!generated) return;
-              const sources = new Set(generated.items.map((item) => item.selection.source));
-              setSelected(
-                (current) => new Set([...current].filter((source) => !sources.has(source))),
-              );
-              openPlanReview(generated);
-            } else if (result.kind === 'import_apply' || result.kind === 'import_rollback') {
-              const applied = values.find((p) => p.id === planId);
-              if (result.kind === 'import_apply' && applied) {
-                removeSources(
-                  new Set(
-                    applied.items
-                      .filter((item) => item.state === 'completed')
-                      .map((item) => item.selection.source),
-                  ),
-                );
-              }
-              if (applied && ['completed', 'withdrawn'].includes(applied.status)) {
-                switchView('completed');
-              } else if (applied) {
-                openPlanReview(applied, result.error);
-              }
-              if (
-                result.kind === 'import_apply' &&
-                result.status === 'completed' &&
-                applied?.items.some(
-                  (item) =>
-                    item.state === 'completed' &&
-                    item.mtool_cleanup?.targets.some((target) => target.state !== 'recycled'),
-                )
-              )
-                setNotice(
-                  '导入操作已完成，部分随包 MTool 尚未清理。请查看导入记录中的原因与未清理内容。',
-                );
-            } else if (result.kind === 'import_withdraw') {
-              const withdrawn = values.find((p) => p.id === planId);
-              if (withdrawn && !['completed', 'withdrawn'].includes(withdrawn.status))
-                openPlanReview(withdrawn, result.error);
-              else if (withdrawn?.items.some(isImportRecord)) switchView('completed');
-            }
-          })
-          .catch((e) => callbacks.current.onError(String(e)))
-          .finally(async () => {
-            await refresh;
-            setRefreshingPlans(false);
-          });
+        void refreshAfterJob(result);
       }
       if (result.error) callbacks.current.onError(result.error);
       else if (result.status === 'completed')
@@ -341,7 +267,7 @@ export function ImportPage({
         setPlans(values);
       })
       .catch((e) => {
-        if (!stale) callbacks.current.onError(String(e));
+        if (!stale && revision === planRevision.current) callbacks.current.onError(String(e));
       });
     return () => {
       stale = true;
@@ -397,52 +323,6 @@ export function ImportPage({
         if (discovery.warnings.length) setNotice(discovery.warnings.join('；'));
       }
     });
-  }
-  const candidatesByPath = useMemo(
-    () => new Map(candidates.map((candidate) => [candidate.install_path, candidate])),
-    [candidates],
-  );
-  function update(source: string, change: Partial<ImportDraft>) {
-    const candidate = candidatesByPath.get(source);
-    const previous = choices[source];
-    if (
-      candidate &&
-      previous &&
-      !previous.versionManual &&
-      ('executable' in change || 'external_player' in change)
-    ) {
-      const file = versionFile({ ...previous, ...change });
-      if (file !== versionFile(previous)) {
-        const request = Symbol();
-        change = { ...change, versionRequest: request };
-        const finish = (version: string) =>
-          setChoices((current) => {
-            const choice = current[source];
-            if (choice?.versionRequest !== request || choice.versionManual) return current;
-            return { ...current, [source]: { ...choice, version, versionRequest: undefined } };
-          });
-        void api
-          .suggestVersion(candidate.suggested_title, file)
-          .then(([version]) => finish(version))
-          .catch((reason) => {
-            finish('Unknown');
-            onError(String(reason));
-          });
-      }
-    }
-    setChoices((current) => ({ ...current, [source]: { ...current[source], ...change } }));
-  }
-  function changeAssociation(source: string, id: string | null) {
-    sourcesToConfirm.current.delete(source);
-    setChoices((current) => ({
-      ...current,
-      [source]: associate(
-        current[source],
-        id,
-        gamesById.get(id ?? ''),
-        candidatesByPath.get(source),
-      ),
-    }));
   }
   const sortedCandidates = useMemo(
     () =>
@@ -504,26 +384,12 @@ export function ImportPage({
   }
   async function returnToDraft(reviewed: ImportPlan) {
     await api.discardImportPlan(reviewed.id);
-    const selections = reviewed.items.map((item) => item.selection);
-    setChoices((current) => ({
-      ...Object.fromEntries(selections.map((selection) => [selection.source, selection])),
-      ...current,
-    }));
-    setSelected(
-      (current) => new Set([...current, ...selections.map((selection) => selection.source)]),
-    );
+    const toAnalyze = restoreDraft(reviewed);
     planRevision.current++;
     setPlans((current) => current.filter((p) => p.id !== reviewed.id));
     setReviewingPlan(false);
     setPlanId(null);
     switchView('new');
-    const toAnalyze = reviewed.items.flatMap(({ selection: { source }, import_source_id: id }) => {
-      if (id && sourceIdentities.current.get(source) !== id) {
-        sourceIdentities.current.set(source, id);
-        return [source];
-      }
-      return candidatesByPath.has(source) ? [] : [source];
-    });
     if (toAnalyze.length) {
       try {
         await analyzeSources(toAnalyze);
@@ -551,17 +417,12 @@ export function ImportPage({
       );
       selectionIssue ||= issue;
       validSelections.push(selection);
-      if (
-        !choice.existing_id &&
-        !choice.new_override &&
-        (sourcesToConfirm.current.has(source) || matches[source]?.length)
-      )
+      if (needsAssociation(choice, sourcesToConfirm.has(source), matches[source]))
         unresolvedMatches++;
-      if (choice.external_player ? !choice.external_player.game_file : !choice.executable)
-        missingLaunchFiles++;
+      if (!versionFile(choice)) missingLaunchFiles++;
     }
     return { validSelections, unresolvedMatches, missingLaunchFiles, selectionIssue };
-  }, [newCandidates, choices, selected, matches, gamesById]);
+  }, [newCandidates, choices, selected, matches, gamesById, sourcesToConfirm]);
   const planBlockReason = unresolvedMatches
     ? `还有 ${unresolvedMatches} 项需要确认关联，请选择已有游戏或“改为新游戏”。`
     : missingLaunchFiles
@@ -690,14 +551,10 @@ export function ImportPage({
               disabled={disabled}
               checked={rows.every((c) => selected.has(c.install_path))}
               onChange={(e) =>
-                setSelected((current) => {
-                  const next = new Set(current);
-                  for (const c of rows) {
-                    if (e.target.checked) next.add(c.install_path);
-                    else next.delete(c.install_path);
-                  }
-                  return next;
-                })
+                selectSources(
+                  rows.map((c) => c.install_path),
+                  e.target.checked,
+                )
               }
             />
             选择当前搜索结果
@@ -784,18 +641,11 @@ export function ImportPage({
                     choice={choice}
                     existing={existing}
                     recommendations={matches[source]}
-                    sourceReplaced={sourcesToConfirm.current.has(source)}
+                    sourceReplaced={sourcesToConfirm.has(source)}
                     hasMtool={!!settings.mtool_root}
                     disabled={disabled}
                     selected={selected.has(source)}
-                    onSelect={(checked) =>
-                      setSelected((current) => {
-                        const next = new Set(current);
-                        if (checked) next.add(source);
-                        else next.delete(source);
-                        return next;
-                      })
-                    }
+                    onSelect={(checked) => selectSources([source], checked)}
                     update={(change) => update(source, change)}
                     action={action}
                     onError={onError}
@@ -1050,11 +900,7 @@ export function ImportPage({
                 const mode = confirmation;
                 setConfirmation(null);
                 if (mode === 'clear') {
-                  sourcesToConfirm.current.clear();
-                  sourceIdentities.current.clear();
-                  setCandidates([]);
-                  setChoices({});
-                  setSelected(new Set());
+                  clearSources();
                   setScanId(null);
                 } else if (plan && mode === 'rollback')
                   void action(async () =>

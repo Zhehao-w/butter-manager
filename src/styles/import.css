@@ -80,7 +80,7 @@
 }
 .import-choice-summary {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 5px;
   margin-bottom: 8px;
   min-height: 28px;
@@ -190,7 +190,7 @@
   display: inline-flex;
   align-items: center;
   min-width: 0;
-  max-width: 420px;
+  max-width: min(100%, 420px);
   flex: 0 1 auto;
 }
 .import-linked-game .icon {

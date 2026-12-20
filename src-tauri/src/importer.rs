@@ -208,6 +208,11 @@ pub struct Selection {
     /// Distinguish an explicit Unknown choice from an unidentified update package.
     #[serde(default)]
     pub engine_override: bool,
+    // Preserve manual choices when reopening a plan for editing.
+    #[serde(default)]
+    pub version_manual: bool,
+    #[serde(default)]
+    pub strategy_manual: bool,
     pub executable: String,
     /// Update-only overrides; absent values inherit the previous configuration.
     #[serde(default)]
@@ -2054,18 +2059,23 @@ mod tests {
             plan.items[0].selection.executable = "Game.exe".into();
             plan.items[0].selection.mtool = true;
             plan.items[0].selection.mtool_strategy = strategy;
+            plan.items[0].selection.version_manual = true;
+            plan.items[0].selection.strategy_manual = true;
             f.store.save(&plan).unwrap();
             if strategy.is_none() {
                 let path = f.store.directory.join(format!("{id}.json"));
                 let mut old: serde_json::Value =
                     serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-                old["items"][0]["selection"]
-                    .as_object_mut()
-                    .unwrap()
-                    .remove("mtool_strategy");
+                let selection = old["items"][0]["selection"].as_object_mut().unwrap();
+                for key in ["mtool_strategy", "version_manual", "strategy_manual"] {
+                    selection.remove(key);
+                }
                 fs::write(path, serde_json::to_vec(&old).unwrap()).unwrap();
             }
             f.store = ImportStore::open(f.store.directory.clone()).unwrap();
+            let selection = &f.store.get(&id).unwrap().items[0].selection;
+            assert_eq!(selection.version_manual, strategy.is_some());
+            assert_eq!(selection.strategy_manual, strategy.is_some());
             let game_id = f.apply(&id).unwrap().remove(0);
             let game = f.db.lock().unwrap().game(&game_id).unwrap();
             assert_eq!(game.mtool_strategy, strategy.unwrap_or_default());
@@ -2101,6 +2111,8 @@ mod tests {
         let candidate = scanner::analyze_directory(&source).unwrap();
         let mut selection = Selection {
             engine_override: false,
+            version_manual: false,
+            strategy_manual: false,
             mtool_strategy: None,
             source: candidate.install_path.clone(),
             title: candidate.suggested_title.clone(),
@@ -2191,6 +2203,8 @@ mod tests {
             .iter()
             .map(|c| Selection {
                 engine_override: false,
+                version_manual: false,
+                strategy_manual: false,
                 mtool_strategy: None,
                 source: c.install_path.clone(),
                 title: c.suggested_title.clone(),
@@ -2317,6 +2331,8 @@ mod tests {
                 .iter()
                 .map(|c| Selection {
                     engine_override: false,
+                    version_manual: false,
+                    strategy_manual: false,
                     mtool_strategy: None,
                     source: c.install_path.clone(),
                     title: c.suggested_title.clone(),

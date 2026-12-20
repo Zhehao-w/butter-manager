@@ -3690,9 +3690,15 @@ describe('iteration interactions', () => {
       fireEvent.change(within(detail).getByRole('combobox', { name: '启动方式' }), {
         target: { value: 'MTOOL' },
       });
-      fireEvent.change(within(detail).getByRole('combobox', { name: 'MTool 启动策略' }), {
-        target: { value: 'BAKIN' },
-      });
+      fireEvent.click(within(detail).getByText('高级启动选项'));
+      const directory = within(detail).getByRole('textbox', { name: /工作目录/ });
+      fireEvent.change(directory, { target: { value: 'manual-cwd' } });
+      const strategy = within(detail).getByRole('combobox', { name: 'MTool 启动策略' });
+      fireEvent.change(strategy, { target: { value: 'BAKIN' } });
+      expect(directory).toHaveProperty('value', '.');
+      fireEvent.change(strategy, { target: { value: 'INJECT' } });
+      expect(directory).toHaveProperty('value', 'manual-cwd');
+      fireEvent.change(strategy, { target: { value: 'BAKIN' } });
       expect(within(detail).queryByRole('combobox', { name: 'MTool loader 选择' })).toBeNull();
       expect(within(detail).queryByRole('textbox', { name: '启动参数' })).toBeNull();
       await waitFor(() =>
@@ -3706,10 +3712,7 @@ describe('iteration interactions', () => {
         ),
       );
       await within(detail).findByText('BakinLauncher.exe · 游戏根目录');
-      fireEvent.click(within(detail).getByText('高级启动选项'));
-      expect(
-        (within(detail).getByRole('textbox', { name: /工作目录/ }) as HTMLInputElement).disabled,
-      ).toBe(true);
+      expect(directory).toHaveProperty('disabled', true);
       if (mode === 'save') {
         fireEvent.click(within(detail).getByRole('button', { name: '保存资料' }));
         await waitFor(() =>

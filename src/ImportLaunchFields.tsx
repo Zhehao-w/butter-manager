@@ -1,19 +1,25 @@
 import { api } from './api';
-import { importQsp, inheritedLaunch, type ImportDraft, type importLaunch } from './importDraft';
+import {
+  automaticStrategy,
+  importQsp,
+  inheritedLaunch,
+  type ImportDraft,
+  type importLaunch,
+} from './importDraft';
 import { MToolStrategyField } from './MToolStrategyField';
 import { LaunchArgumentsField } from './LaunchArgumentsField';
 import { supportsLaunchArguments } from './launchArguments';
 import { launchFileKind } from './library';
 import { QspConfiguration } from './QspConfiguration';
 import { isQspFile, suggestedPlayer } from './qsp';
-import type { ScanCandidate } from './types';
+import type { Game, ScanCandidate } from './types';
 import { BrowseButton, PathInput } from './ui';
 
 export function ImportLaunchFields({
   candidate,
   choice,
   launch,
-  linked,
+  existing,
   disabled,
   update,
   action,
@@ -22,7 +28,7 @@ export function ImportLaunchFields({
   candidate: ScanCandidate;
   choice: ImportDraft;
   launch: ReturnType<typeof importLaunch>;
-  linked: boolean;
+  existing?: Game;
   disabled: boolean;
   update: (change: Partial<ImportDraft>) => void;
   action: (fn: () => Promise<void>) => Promise<void>;
@@ -69,22 +75,22 @@ export function ImportLaunchFields({
                   return;
                 }
                 const exe = launchFileKind(file) === 'exe';
-                const engine =
-                  choice.engine_override || !exe
-                    ? choice.engine
-                    : file === suggestedPlayer(candidate)
-                      ? candidate.engine
-                      : await api.selectedLaunchEngine(source, file);
-                update({
-                  executable: file,
-                  engine,
-                  ...(!exe ? { mtool: false } : {}),
-                  ...(!choice.strategyManual && !choice.engine_override && engine !== choice.engine
-                    ? {
-                        mtool_strategy: engine === 'RPG Developer Bakin' ? 'BAKIN' : 'INJECT',
-                      }
-                    : {}),
-                });
+                const change: Partial<ImportDraft> = { executable: file };
+                if (!exe) change.mtool = false;
+                else if (!choice.engine_override) {
+                  const original = file === suggestedPlayer(candidate);
+                  const detected = original
+                    ? candidate.engine
+                    : await api.selectedLaunchEngine(source, file);
+                  change.engine =
+                    original && detected === 'Unknown' && existing ? existing.engine : detected;
+                  if (!choice.strategy_manual && (original || detected !== choice.engine)) {
+                    change.mtool_strategy = original
+                      ? automaticStrategy(detected, !!existing, candidate)
+                      : automaticStrategy(detected, false);
+                  }
+                }
+                update(change);
               })
             }
           >
@@ -108,8 +114,7 @@ export function ImportLaunchFields({
             onChange={(value) =>
               update({
                 mtool_strategy: value,
-                strategyManual: true,
-                ...(value === 'BAKIN' ? { working_directory: '.' } : {}),
+                strategy_manual: true,
               })
             }
             disabled={disabled}
@@ -125,7 +130,7 @@ export function ImportLaunchFields({
           />
         </div>
       )}
-      {linked && (
+      {existing && (
         <details className="import-launch-update">
           <summary>更新启动配置</summary>
           <p className="muted">
@@ -168,7 +173,7 @@ export function ImportLaunchFields({
           </div>
           <button
             disabled={disabled}
-            onClick={() => update({ ...inheritedLaunch, strategyManual: true })}
+            onClick={() => update({ ...inheritedLaunch, strategy_manual: true })}
           >
             恢复继承旧配置
           </button>

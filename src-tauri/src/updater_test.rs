@@ -259,6 +259,8 @@ impl Fixture {
         let candidate = scanner::analyze_directory(&self.source).unwrap();
         let mut selection = Selection {
             engine_override: false,
+            version_manual: false,
+            strategy_manual: false,
             mtool_strategy: None,
             source: paths::path_text(&self.source).unwrap(),
             title: "incoming name".into(),
@@ -1330,6 +1332,8 @@ fn source_containing_an_external_save_is_blocked_but_ordinary_payload_changes_ar
     let job = f.tasks.begin("plan", settings.game_root.clone()).unwrap();
     let selection = Selection {
         engine_override: false,
+        version_manual: false,
+        strategy_manual: false,
         mtool_strategy: None,
         source: paths::path_text(&f.source).unwrap(),
         title: "game".into(),
@@ -2014,13 +2018,18 @@ fn mtool_strategy_inherits_overrides_and_recovers_then_rolls_back_per_game() {
                 b"synthetic-not-executed",
             )
             .unwrap();
-            rusqlite::Connection::open(f.store.directory.parent().unwrap().join("fixture.db"))
-                .unwrap()
-                .execute(
-                    "UPDATE games SET mtool_strategy=?2,working_directory='.' WHERE id=?1",
-                    rusqlite::params![f.id, old.as_str()],
-                )
-                .unwrap();
+            if old == MToolStrategy::Inject {
+                // Only the old game has the injection working directory.
+                fs::remove_dir(f.source.join("manual-cwd")).unwrap();
+            } else {
+                rusqlite::Connection::open(f.store.directory.parent().unwrap().join("fixture.db"))
+                    .unwrap()
+                    .execute(
+                        "UPDATE games SET mtool_strategy=?2,working_directory='.' WHERE id=?1",
+                        rusqlite::params![f.id, old.as_str()],
+                    )
+                    .unwrap();
+            }
             let before = f.db.lock().unwrap().version_config(&f.id).unwrap();
             let injector = f.db.lock().unwrap().settings().unwrap().mtool_injector;
             let id = f.plan_with(true, true, |selection| {
@@ -2039,10 +2048,9 @@ fn mtool_strategy_inherits_overrides_and_recovers_then_rolls_back_per_game() {
             job.finish(Err("synthetic interruption".into()));
             f.store = ImportStore::open(f.store.directory.clone()).unwrap();
             f.apply(&id).unwrap();
-            assert_eq!(
-                f.db.lock().unwrap().game(&f.id).unwrap().mtool_strategy,
-                selected.unwrap_or(old)
-            );
+            let game = f.db.lock().unwrap().game(&f.id).unwrap();
+            assert_eq!(game.mtool_strategy, selected.unwrap_or(old));
+            assert_eq!(game.working_directory, ".");
             assert_eq!(
                 f.db.lock().unwrap().settings().unwrap().mtool_injector,
                 injector

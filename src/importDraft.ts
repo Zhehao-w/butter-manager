@@ -4,10 +4,8 @@ import { launchArgumentsError, supportsLaunchArguments } from './launchArguments
 import type { Game, ImportMatch, ImportSelection, ScanCandidate } from './types';
 
 export type ImportDraft = ImportSelection & {
-  versionManual?: boolean;
   versionRequest?: symbol;
   versionError?: string;
-  strategyManual?: boolean;
   beforeQsp?: Pick<ImportSelection, 'executable' | 'mtool'>;
 };
 export const versionFile = (choice: ImportSelection) =>
@@ -47,7 +45,7 @@ export function mergeCandidate(candidate: ScanCandidate, draft?: ImportDraft): I
   return {
     ...draft,
     engine: candidate.engine,
-    ...(!draft.strategyManual && candidate.engine === 'RPG Developer Bakin'
+    ...(!draft.strategy_manual && candidate.engine === 'RPG Developer Bakin'
       ? { mtool_strategy: 'BAKIN' as const }
       : {}),
   };
@@ -80,6 +78,11 @@ export function importQsp(
   };
 }
 
+export function automaticStrategy(engine: string, linked: boolean, candidate?: ScanCandidate) {
+  if (engine === 'RPG Developer Bakin') return 'BAKIN';
+  return linked ? undefined : suggestedMtoolStrategy(candidate);
+}
+
 export function associate(
   draft: ImportDraft,
   id: string | null,
@@ -93,9 +96,8 @@ export function associate(
       ? candidate.engine === 'Unknown' && draft.executable === suggestedPlayer(candidate)
       : draft.engine === 'Unknown');
   // Switching targets clears overrides tied to the previous installation.
-  const strategyManual = !draft.existing_id && draft.strategyManual;
-  const detectedBakin =
-    !draft.engine_override && draft.engine === 'RPG Developer Bakin' && !inheritEngine;
+  const strategy_manual = !draft.existing_id && draft.strategy_manual;
+  const detectedEngine = draft.engine_override || inheritEngine ? 'Unknown' : draft.engine;
   return {
     ...draft,
     ...inheritedLaunch,
@@ -105,14 +107,10 @@ export function associate(
     saves_confirmed: false,
     preserve_saves: true,
     engine: inheritEngine ? (installed?.engine ?? 'Unknown') : draft.engine,
-    strategyManual,
-    mtool_strategy: strategyManual
+    strategy_manual,
+    mtool_strategy: strategy_manual
       ? draft.mtool_strategy
-      : detectedBakin
-        ? 'BAKIN'
-        : id
-          ? undefined
-          : suggestedMtoolStrategy(candidate),
+      : automaticStrategy(detectedEngine, !!id, candidate),
   };
 }
 
@@ -130,14 +128,7 @@ export function importLaunch(draft: ImportSelection, installed?: Game) {
 }
 
 export function prepareSelection(draft: ImportDraft, installed?: Game) {
-  const {
-    versionManual: _,
-    versionRequest,
-    versionError: _error,
-    beforeQsp: _qsp,
-    strategyManual: _manual,
-    ...selection
-  } = draft;
+  const { versionRequest, versionError: _error, beforeQsp: _qsp, ...selection } = draft;
   const error = launchArgumentsError(importLaunch(draft, installed).launchArguments);
   const direct = supportsLaunchArguments(draft);
   if (!direct && error) delete selection.launch_arguments;

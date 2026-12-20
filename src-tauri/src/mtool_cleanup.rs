@@ -701,6 +701,8 @@ mod tests {
                     vec![candidate],
                     vec![Selection {
                         engine_override: false,
+                        version_manual: false,
+                        strategy_manual: false,
                         mtool_strategy: None,
                         source: paths::path_text(&self.source).unwrap(),
                         title: "Game v2".into(),

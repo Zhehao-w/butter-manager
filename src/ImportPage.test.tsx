@@ -228,6 +228,7 @@ describe('batch import flow', () => {
       existing_id: 'old',
       mtool: true,
       executable: 'game.exe',
+      strategy_manual: true,
       mtool_strategy: 'INJECT',
     });
   });
@@ -257,6 +258,12 @@ describe('batch import flow', () => {
     expect(
       screen.getByRole('textbox', { name: 'MTool loader（相对公共 MTool 目录）' }),
     ).toBeTruthy();
+    const directory = screen.getByLabelText('工作目录（相对新版游戏目录）');
+    fireEvent.change(directory, { target: { value: 'custom' } });
+    fireEvent.change(select, { target: { value: 'BAKIN' } });
+    expect(directory).toHaveProperty('value', '.');
+    fireEvent.change(select, { target: { value: 'INJECT' } });
+    expect(directory).toHaveProperty('value', 'custom');
     fireEvent.click(screen.getByRole('button', { name: '恢复继承旧配置' }));
     expect(select.value).toBe('BAKIN');
     fireEvent.click(screen.getByRole('button', { name: '预览导入与更新（1）' }));
@@ -2007,7 +2014,11 @@ it('only reports a version lookup failure for the current file and discards it a
   fireEvent.click(screen.getByRole('button', { name: '预览导入与更新（1）' }));
   await waitFor(() => expect(api.importPlan).toHaveBeenCalledOnce());
   const submitted = vi.mocked(api.importPlan).mock.calls[0][1][0];
-  expect(submitted).toMatchObject({ version: '手填', executable: 'second.exe' });
+  expect(submitted).toMatchObject({
+    version: '手填',
+    version_manual: true,
+    executable: 'second.exe',
+  });
   expect(submitted).not.toHaveProperty('versionError');
 });
 it('refreshes an inferred version when the executable changes', async () => {
@@ -2020,4 +2031,73 @@ it('refreshes an inferred version when the executable changes', async () => {
   await screen.findAllByText('Game-v2.0.exe');
   await expandSettings('基本信息');
   expect((screen.getByRole('textbox', { name: '版本' }) as HTMLInputElement).value).toBe('v2.0');
+});
+
+it('keeps manual version and strategy when editing a recovered plan', async () => {
+  vi.mocked(api.importPlans).mockResolvedValueOnce([
+    {
+      ...plan,
+      items: [
+        {
+          ...plan.items[0],
+          selection: {
+            ...plan.items[0].selection,
+            version: 'custom-1',
+            version_manual: true,
+            mtool: true,
+            mtool_strategy: 'INJECT',
+            strategy_manual: true,
+          },
+        },
+      ],
+    },
+  ]);
+  vi.mocked(api.discardImportPlan).mockResolvedValue(undefined);
+  vi.mocked(api.chooseLaunchFile).mockResolvedValue('new.exe');
+  vi.mocked(api.selectedLaunchEngine).mockResolvedValue('RPG Developer Bakin');
+  render(<ImportPage {...props()} />);
+  fireEvent.click(await screen.findByRole('button', { name: /查看导入预览/ }));
+  fireEvent.click(await screen.findByRole('button', { name: '返回调整' }));
+  await expandSettings('启动配置');
+  fireEvent.click(screen.getByRole('button', { name: '更改启动文件' }));
+  await screen.findAllByText('new.exe');
+  expect(api.suggestVersion).not.toHaveBeenCalled();
+  expect(screen.getByRole('combobox', { name: 'MTool 启动策略' })).toHaveProperty(
+    'value',
+    'INJECT',
+  );
+  await expandSettings('基本信息');
+  expect(screen.getByRole('textbox', { name: '版本' })).toHaveProperty('value', 'custom-1');
+});
+it('restores inherited Bakin settings when reselecting an unidentified original EXE', async () => {
+  const old = makeGame({
+    engine: 'RPG Developer Bakin',
+    mtool_strategy: 'BAKIN',
+    save_paths: ['Save'],
+  });
+  mockSingleMatch(old);
+  vi.mocked(api.job).mockResolvedValue({
+    ...page,
+    changes: [{ ...candidate, engine: 'Unknown', mtool_detected: true }],
+  });
+  vi.mocked(api.chooseLaunchFile)
+    .mockResolvedValueOnce('other.exe')
+    .mockResolvedValueOnce('game.exe');
+  vi.mocked(api.selectedLaunchEngine).mockResolvedValue('Unity');
+  renderNewImport({ games: [old], settings: { ...settings, mtool_root: 'Shared' } });
+  await expandSettings('启动配置');
+  const field = screen.getByRole('combobox', { name: 'MTool 启动策略' }) as HTMLSelectElement;
+  expect(field.value).toBe('BAKIN');
+  for (const f of ['other.exe', 'game.exe']) {
+    await waitForEnabledButton('更改启动文件');
+    fireEvent.click(screen.getByRole('button', { name: '更改启动文件' }));
+    await screen.findAllByText(f);
+    expect(field.value).toBe(f === 'other.exe' ? 'INJECT' : 'BAKIN');
+    await waitForEnabledButton('预览导入与更新（1）');
+  }
+  fireEvent.click(screen.getByRole('button', { name: '预览导入与更新（1）' }));
+  await waitFor(() => expect(api.importPlan).toHaveBeenCalled());
+  const selection = vi.mocked(api.importPlan).mock.calls[0][1][0];
+  expect(selection.engine).toBe('RPG Developer Bakin');
+  expect(selection.mtool_strategy).toBeUndefined();
 });

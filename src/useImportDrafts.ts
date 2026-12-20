@@ -103,9 +103,9 @@ export function useImportDrafts(gamesById: ReadonlyMap<string, Game>) {
     const candidate = candidatesByPath.get(source);
     const previous = choices[source];
     if (!previous || !candidate) return;
-    if (change.versionManual)
+    if (change.version_manual)
       change = { ...change, versionRequest: undefined, versionError: undefined };
-    if (!previous.versionManual && ('executable' in change || 'external_player' in change)) {
+    if (!previous.version_manual && ('executable' in change || 'external_player' in change)) {
       const file = versionFile({ ...previous, ...change });
       if (file !== versionFile(previous)) {
         const request = Symbol();
@@ -113,7 +113,7 @@ export function useImportDrafts(gamesById: ReadonlyMap<string, Game>) {
         const finish = (version: string, versionError?: string) =>
           setChoices((current) => {
             const choice = current[source];
-            if (choice?.versionRequest !== request || choice.versionManual) return current;
+            if (choice?.versionRequest !== request || choice.version_manual) return current;
             return {
               ...current,
               [source]: { ...choice, version, versionRequest: undefined, versionError },

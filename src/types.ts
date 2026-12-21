@@ -300,7 +300,7 @@ export interface RegistrationSelection {
 }
 
 export interface ImportSelection {
-  tag_changes?: { added: LibraryTag[]; removed: string[] };
+  tag_changes?: { added: LibraryTag[]; removed: string[]; removed_ids?: string[] };
   mtool_strategy?: MToolStrategy;
   // Omitted/null inherits; an empty string clears.
   launch_arguments?: string | null;
@@ -358,6 +358,7 @@ export interface ImportMemory {
   confirmed_at: string;
 }
 export interface ImportItem {
+  tag_preview?: { added: string[]; removed: string[] };
   import_source_id?: string;
   mtool_cleanup?: {
     bundles: MtoolBundle[];

@@ -365,3 +365,22 @@
   font-size: 12px;
   color: var(--text-secondary);
 }
+
+.import-tag-diff {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  margin-block: 6px;
+}
+.import-tag-diff .game-tag {
+  color: #17664d;
+  background: #e3f5ed;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.import-tag-diff .game-tag.removed {
+  color: #993652;
+  background: #ffeaf0;
+}

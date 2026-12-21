@@ -59,7 +59,7 @@ pub struct VersionConfig {
     pub mtool_loader: Option<String>,
 }
 impl VersionConfig {
-    // Only replay transitions made by sync_mtool_defaults. Manual edits, including
+    // Only replay transitions made by sync_scan_metadata. Manual edits, including
     // a manual strategy change with the same engine, must still block rollback.
     pub(crate) fn allows_rollback_from(&self, current: &Self) -> bool {
         let mut expected = self.clone();
@@ -139,6 +139,44 @@ pub struct UpdateData {
     rollback_originals: Vec<SaveSnapshot>,
     #[serde(default)]
     pub identity_change: Option<IdentityChange>,
+}
+
+fn destination_occupied(from: &GameIdentity, to: &GameIdentity) -> Result<bool> {
+    let target = Path::new(&to.install_path);
+    Ok(
+        paths::path_key(Path::new(&from.install_path))? != paths::path_key(target)?
+            && exists(target)?,
+    )
+}
+
+pub(super) fn check_identity_target(item: &Item, rollback: bool, db: &Database) -> Result<()> {
+    let Some(change) = item
+        .update
+        .as_ref()
+        .and_then(|u| u.identity_change.as_ref())
+    else {
+        return Ok(());
+    };
+    let (from, to) = if rollback {
+        (&change.new, &change.old)
+    } else {
+        (&change.old, &change.new)
+    };
+    let actual = GameIdentity::from_game(&db.game(&item.game_id)?);
+    if actual.install_path != from.install_path || (!rollback && actual != *from) {
+        return Err(invalid("游戏资料已更改，请重新生成计划"));
+    }
+    let target = Path::new(&to.install_path);
+    if db
+        .registered_id(target)?
+        .is_some_and(|owner| owner != item.game_id)
+    {
+        return Err(invalid("改名目标已在库中登记"));
+    }
+    if destination_occupied(from, to)? {
+        return Err(invalid("改名目标已存在，请移开占用目录后重试"));
+    }
+    Ok(())
 }
 
 pub(super) fn planned_target(item: &Item) -> &str {
@@ -900,6 +938,13 @@ impl UpdateData {
         {
             return Some("当前启动配置变化，请先恢复更新后的配置再回退");
         }
+        if let Some(change) = &self.identity_change {
+            match destination_occupied(&change.new, &change.old) {
+                Ok(false) => {}
+                Ok(true) => return Some("旧版目录名已被占用，请移开占用目录后重试。"),
+                Err(_) => return Some("无法检查旧版目录，请检查路径和访问权限。"),
+            }
+        }
         if validate_launch(previous, &self.old).is_err() {
             return Some("旧版启动文件或工作目录缺失或不可用，无法回退。");
         }
@@ -1033,17 +1078,27 @@ impl ImportStore {
         let operation = format!("{}:{index}", plan.id);
         validate_record(&plan.id, &plan.root, index, &item)?;
         require_identity(Path::new(&plan.root), Some(&plan.root_id))?;
-        let scanned;
-        let mut from = from;
+        let (mut from, mut to) = (from.clone(), to.clone());
         {
             let db = database.lock().unwrap();
             let actual = GameIdentity::from_game(&db.game(&item.game_id)?);
-            if rollback && actual != *from && actual != *to {
-                scanned = from.after_scan();
-                from = &scanned;
-            }
-            if actual != *from && actual != *to {
-                return Err(invalid("名称或目录已被手动修改，不能完成导入改名"));
+            if actual != from && actual != to {
+                if actual.install_path != from.install_path {
+                    return Err(invalid("游戏目录已更改，不能完成导入改名"));
+                }
+                // Persist the adjusted transition before moving files so retries are idempotent.
+                let scanned = from.after_scan();
+                if actual.display_title != from.display_title
+                    && actual.display_title != scanned.display_title
+                {
+                    to.display_title.clone_from(&actual.display_title);
+                }
+                if actual.canonical_title != from.canonical_title
+                    && actual.canonical_title != scanned.canonical_title
+                {
+                    to.canonical_title.clone_from(&actual.canonical_title);
+                }
+                from = actual;
             }
             if db.version_config(&item.game_id)? != *expected
                 || db.version_operation(&operation)?.as_deref()
@@ -1057,6 +1112,14 @@ impl ImportStore {
             {
                 return Err(invalid("改名目标已在库中登记"));
             }
+        }
+        let (old, new) = if rollback { (&to, &from) } else { (&from, &to) };
+        if old != &change.old || new != &change.new {
+            plan.items[index].update.as_mut().unwrap().identity_change = Some(IdentityChange {
+                old: old.clone(),
+                new: new.clone(),
+            });
+            self.save(plan)?;
         }
         let source = Path::new(&from.install_path);
         let target = Path::new(&to.install_path);
@@ -1080,7 +1143,7 @@ impl ImportStore {
         database
             .lock()
             .unwrap()
-            .write_import_identity(&item.game_id, from, to)?;
+            .write_import_identity(&item.game_id, &from, &to)?;
         plan.items[index].target = to.install_path.clone();
         self.checkpoint(
             plan,
@@ -1963,6 +2026,7 @@ impl ImportStore {
                 update.lightweight,
             )?;
             if exists(target)? && !exists(&previous)? {
+                check_identity_target(&item, false, &database.lock().unwrap())?;
                 require_identity(target, Some(&update.old_id))?;
                 check_old_version(target, update, job)?;
                 rename_new(target, &previous)?;
@@ -2289,6 +2353,7 @@ impl ImportStore {
         {
             return Err(invalid("游戏目录已重新关联，不能使用原路径回退"));
         }
+        check_identity_target(item, true, &database.lock().unwrap())?;
         let active_id = self.active_version_identity(item, &database.lock().unwrap())?;
         let update = item.update.as_ref().unwrap();
         // Completed operations never use a retained directory as the rollback source.
@@ -2461,6 +2526,7 @@ impl ImportStore {
                 replaced.clone(),
             ])?;
             if exists(target)? && !exists(&replaced)? {
+                check_identity_target(&item, true, &database.lock().unwrap())?;
                 require_identity(target, item.payload_id.as_deref())?;
                 // Current saves must still match the snapshot reviewed for this rollback.
                 for save in &update.rollback_saves {
@@ -2543,6 +2609,12 @@ impl ImportStore {
                 &configuration(&item)?,
                 &update.old,
                 update.old_auto_tags.as_deref(),
+                Path::new(
+                    update
+                        .identity_change
+                        .as_ref()
+                        .map_or(item.target.as_str(), |c| &c.old.install_path),
+                ),
             )?;
             plan.items[index]
                 .update

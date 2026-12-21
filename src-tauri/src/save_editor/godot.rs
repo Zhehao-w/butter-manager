@@ -332,6 +332,7 @@ pub(super) fn fields(data: &[u8]) -> Result<Vec<Field>> {
             format!("/{}", index + 1),
             format!("记录 {}", index + 1),
             None,
+            None,
             &mut fields,
         );
     }
@@ -344,6 +345,7 @@ fn collect_fields(
     path: String,
     name: String,
     parent: Option<&str>,
+    key_type: Option<&str>,
     fields: &mut Vec<Field>,
 ) {
     let value = match node.value {
@@ -355,6 +357,7 @@ fn collect_fields(
     };
     let mut field = Field::new(path.clone(), name, "variables", value);
     field.id = id.clone();
+    field.key_type = key_type.map(str::to_owned);
     field.parent_id = parent.map(str::to_owned);
     field.type_name = Some(TYPE_NAMES[(node.header & 0xff) as usize].into());
     if let Content::Container(children) = &node.value {
@@ -378,6 +381,7 @@ fn collect_fields(
                 child_path,
                 name,
                 Some(&id),
+                key.as_ref().map(|k| TYPE_NAMES[(k.header & 0xff) as usize]),
                 fields,
             );
         }

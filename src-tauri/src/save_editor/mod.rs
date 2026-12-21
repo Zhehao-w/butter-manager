@@ -111,6 +111,8 @@ pub struct Field {
     pub reason: Option<String>,
     pub description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub key_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub type_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent_id: Option<String>,
@@ -136,6 +138,7 @@ impl Field {
             editable,
             reason: (!editable).then(|| "复杂对象或未支持的类型，只读".into()),
             description: None,
+            key_type: None,
             type_name: None,
             parent_id: None,
             child_count: None,

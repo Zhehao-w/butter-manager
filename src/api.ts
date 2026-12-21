@@ -122,7 +122,7 @@ export const api = {
   renameTag: (id: string, name: string) => invoke<void>('rename_library_tag', { id, name }),
   deleteTag: (id: string) => invoke<void>('delete_library_tag', { id }),
   gamesByIds: (ids: string[]) => invoke<Game[]>('games_by_ids', { ids }),
-  syncScanMtool: (scanId: string) => invoke<Game[]>('sync_scan_mtool', { scanId }),
+  syncScanMetadata: (scanId: string) => invoke<Game[]>('sync_scan_metadata', { scanId }),
   previewMtoolLaunch: (
     id: string,
     executable: string | null,

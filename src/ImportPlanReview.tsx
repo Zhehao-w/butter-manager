@@ -144,6 +144,23 @@ export function ImportPlanReview({
                       : '移动目录'}
                   {!preview && ` · ${stateNames[item.state] || item.state}`}
                 </p>
+                {preview &&
+                  item.tag_preview &&
+                  (item.tag_preview.added.length > 0 || item.tag_preview.removed.length > 0) && (
+                    <div className="import-tag-diff" role="group" aria-label="标签变化">
+                      <span className="muted">标签</span>
+                      {item.tag_preview.added.map((name) => (
+                        <span className="game-tag" key={name}>
+                          ＋ {name}
+                        </span>
+                      ))}
+                      {item.tag_preview.removed.map((name) => (
+                        <span className="game-tag removed" key={name}>
+                          − {name}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 {preview && updating && !update ? (
                   <p className="path">目标文件夹：{selection.target_name}</p>
                 ) : (

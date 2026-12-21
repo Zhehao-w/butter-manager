@@ -2173,3 +2173,31 @@ it('shows manual tags and the new edition in place of old automatic tags on asso
   expect(screen.queryByRole('button', { name: '移除标签 无码' })).toBeNull();
   expect(screen.queryByRole('button', { name: '移除标签 全回想' })).toBeNull();
 });
+
+it('mounts tag choices only in the active panel and keeps search separate from new tags', async () => {
+  const libraryTags = Array.from({ length: 100 }, (_, i) => ({ id: String(i), name: '标签' + i }));
+  renderNewImport({ libraryTags });
+  await screen.findByRole('button', { name: '展开设置' });
+  expect(document.querySelector('.tag-editor')).toBeNull();
+  await expandSettings();
+  fireEvent.change(screen.getByRole('textbox', { name: '搜索已有标签' }), {
+    target: { value: '标签99' },
+  });
+  expect(document.querySelectorAll('.tag-editor-options button')).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: '标签99' }));
+  fireEvent.click(screen.getByRole('button', { name: '收起设置' }));
+  expect(document.querySelector('.tag-editor')).toBeNull();
+  await expandSettings();
+  expect(screen.getByRole('button', { name: '移除标签 标签99' })).toBeTruthy();
+  expect(screen.getByRole('textbox', { name: '新标签' })).toHaveProperty('value', '');
+});
+
+it('shows the planned tag additions and removals in confirmation', async () => {
+  const item = { ...plan.items[0], tag_preview: { added: ['全CG'], removed: ['剧情'] } };
+  vi.mocked(api.importPlans).mockResolvedValue([{ ...plan, items: [item] }]);
+  render(<ImportPage {...props()} />);
+  fireEvent.click(await screen.findByRole('button', { name: /查看导入预览/ }));
+  const diff = screen.getByRole('group', { name: '标签变化' });
+  expect(diff.textContent).toContain('＋ 全CG');
+  expect(diff.textContent).toContain('− 剧情');
+});

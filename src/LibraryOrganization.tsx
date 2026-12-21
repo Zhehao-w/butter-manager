@@ -2,22 +2,12 @@ import { motionEnabled } from './motion';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { api } from './api';
-import { Icon, Modal } from './ui';
+import { Icon, Modal, SearchField } from './ui';
 import { useWindowCloseGuard } from './windowClose';
 import type { Game, LibraryTag, PlayStatus } from './types';
 import { playLabels } from './gameStatus';
 
-export const tagKey = (name: string) =>
-  name.trim().normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ');
-export function appendTag(tags: LibraryTag[], name: string, available: LibraryTag[]) {
-  const key = tagKey(name);
-  if (!key || tags.some((tag) => tagKey(tag.name) === key)) return tags;
-  return [
-    ...tags,
-    available.find((tag) => tagKey(tag.name) === key) ?? { id: '', name: name.trim() },
-  ];
-}
-
+import { appendTag, tagKey } from './tags';
 export function FavoriteButton({
   game,
   disabled,
@@ -232,7 +222,12 @@ export function TagEditor({
   disabled?: boolean;
 } & TagSource) {
   const selectedKeys = new Set(tags.map((tag) => tagKey(tag.name)));
-  const options = available.filter((tag) => !selectedKeys.has(tagKey(tag.name)));
+  const [query, setQuery] = useState('');
+  const search = available.length > 12;
+  const filter = search ? tagKey(query) : '';
+  const options = available.filter(
+    (tag) => !selectedKeys.has(tagKey(tag.name)) && tagKey(tag.name).includes(filter),
+  );
   const add = () => {
     if (tags.length >= 32) return;
     onChange(appendTag(tags, value, available));
@@ -287,6 +282,15 @@ export function TagEditor({
           </button>
         </div>
       )}
+      {search && (
+        <SearchField
+          label="搜索已有标签"
+          placeholder="搜索已有标签"
+          value={query}
+          onChange={setQuery}
+        />
+      )}
+      {filter && !options.length && <span className="muted">没有匹配的可选标签</span>}
       {options.length > 0 && (
         <div className="tag-editor-options" role="group" aria-label="选择标签">
           <span className="tag-editor-label">选择标签</span>

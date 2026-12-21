@@ -467,3 +467,9 @@
 .modal-tag-action .error {
   margin: 10px 0 0;
 }
+
+.tag-editor > .search {
+  margin-block: 8px;
+  min-width: 0;
+  width: 100%;
+}

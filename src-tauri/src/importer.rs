@@ -199,6 +199,64 @@ pub(crate) fn reuse_analysis(
 pub struct TagChanges {
     pub added: Vec<crate::domain::LibraryTag>,
     pub removed: Vec<String>,
+    #[serde(default)]
+    pub removed_ids: Vec<String>,
+}
+
+#[derive(Clone, Default, Deserialize, Serialize)]
+struct TagPreview {
+    added: Vec<String>,
+    removed: Vec<String>,
+}
+
+impl TagChanges {
+    fn preview(
+        &self,
+        game: Option<&Game>,
+        labels: Option<&crate::folder_tags::FolderTags>,
+    ) -> Result<(TagPreview, usize)> {
+        let mut before = std::collections::BTreeMap::new();
+        let mut after = std::collections::BTreeMap::new();
+        if let Some(g) = game {
+            for tag in &g.tags {
+                let key = paths::normalize_alias(&tag.name);
+                before.insert(key.clone(), tag.name.clone());
+                if !g.auto_tag_ids.contains(&tag.id) && !self.removed_ids.contains(&tag.id) {
+                    after.insert(key, tag.name.clone());
+                }
+            }
+        }
+        let removed = self
+            .removed
+            .iter()
+            .map(|n| crate::db::tag_name(n).map(|(_, k)| k))
+            .collect::<Result<HashSet<_>>>()?;
+        if let Some(labels) = labels {
+            for name in &labels.tags {
+                let key = paths::normalize_alias(name);
+                if !removed.contains(&key)
+                    && !game.is_some_and(|g| g.ignored_folder_tags.contains(&key))
+                {
+                    after.entry(key).or_insert_with(|| name.clone());
+                }
+            }
+        }
+        for tag in &self.added {
+            let (name, key) = crate::db::tag_name(&tag.name)?;
+            after.insert(key, name.to_owned());
+        }
+        let added = after
+            .iter()
+            .filter(|(k, _)| !before.contains_key(*k))
+            .map(|(_, v)| v.clone())
+            .collect();
+        let removed = before
+            .into_iter()
+            .filter(|(k, _)| !after.contains_key(k))
+            .map(|(_, v)| v)
+            .collect();
+        Ok((TagPreview { added, removed }, after.len()))
+    }
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -311,6 +369,8 @@ fn unchanged(root: &Path, expected: &[Entry], job: &Job) -> Result<()> {
 
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Item {
+    #[serde(default)]
+    tag_preview: TagPreview,
     pub selection: Selection,
     #[serde(default)]
     association_memory: Option<MemoryProfile>,
@@ -371,6 +431,7 @@ pub struct PlanView {
 }
 #[derive(Clone, Serialize)]
 pub struct ItemView {
+    tag_preview: TagPreview,
     pub selection: Selection,
     pub import_source_id: String,
     pub target: String,
@@ -424,6 +485,7 @@ impl Plan {
                 .items
                 .iter()
                 .map(|i| ItemView {
+                    tag_preview: i.tag_preview.clone(),
                     selection: i.selection.clone(),
                     import_source_id: i.source_id.clone(),
                     target: updater::planned_target(i).to_owned(),
@@ -824,25 +886,8 @@ impl ImportStore {
             let changes = selection
                 .tag_changes
                 .get_or_insert_with(TagChanges::default);
-            let mut names = HashSet::new();
-            if let Some(game) = existing {
-                names.extend(
-                    game.tags
-                        .iter()
-                        .filter(|tag| !game.auto_tag_ids.contains(&tag.id))
-                        .map(|tag| paths::normalize_alias(&tag.name)),
-                );
-            }
-            if let Some(labels) = &candidate.folder_tags {
-                names.extend(labels.missing_keys(existing));
-            }
-            for name in &changes.removed {
-                names.remove(&crate::db::tag_name(name)?.1);
-            }
-            for tag in &changes.added {
-                names.insert(crate::db::tag_name(&tag.name)?.1);
-            }
-            if names.len() > 32 || changes.added.len() > 32 {
+            let (tag_preview, count) = changes.preview(existing, candidate.folder_tags.as_ref())?;
+            if count > 32 || changes.added.len() > 32 {
                 blockers.push("每个游戏最多关联 32 个标签，请移除多余的标签".into());
             }
             if selection.engine == "Unknown" && !selection.engine_override {
@@ -1041,6 +1086,7 @@ impl ImportStore {
                 None
             };
             plan.items.push(Item {
+                tag_preview,
                 association_memory,
                 basic_transfer: true,
                 selection,
@@ -1132,6 +1178,7 @@ impl ImportStore {
         let games = database.lock().unwrap().games()?;
         let mut library_tags = None;
         for item in plan.items.iter().filter(|item| item.state == "pending") {
+            updater::check_identity_target(item, false, &database.lock().unwrap())?;
             if let Some(changes) = &item.selection.tag_changes {
                 for tag in changes.added.iter().filter(|tag| !tag.id.is_empty()) {
                     if library_tags.is_none() {
@@ -2705,6 +2752,7 @@ mod tests {
         let id = fixture.plan(&[a.clone(), b.clone()]);
         let mut plan = fixture.store.get(&id).unwrap();
         plan.items[1].selection.tag_changes = Some(TagChanges {
+            removed_ids: vec![],
             added: vec![crate::domain::LibraryTag {
                 id: "deleted".into(),
                 name: "剧情".into(),
@@ -2742,6 +2790,7 @@ mod tests {
             item.selection.mtool_loader = Some("loaders/missing.dll".into());
         }
         preview.items[0].selection.tag_changes = Some(TagChanges {
+            removed_ids: vec![],
             added: vec![crate::domain::LibraryTag {
                 id: String::new(),
                 name: "手动".into(),
@@ -2760,7 +2809,7 @@ mod tests {
         let mut scan = scanner::analyze_directory(Path::new(&tagged.install_path)).unwrap();
         scan.registered_id = Some(tagged.id.clone());
         let mut db = fixture.db.lock().unwrap();
-        db.sync_mtool_defaults(&[scan]).unwrap();
+        db.sync_scan_metadata(&[scan]).unwrap();
         assert_eq!(db.game(&tagged.id).unwrap().tags, tagged.tags);
         drop(db);
         assert!(Path::new(&tagged.install_path).ends_with("新游戏 v1.2 中文 [全回想+无码]"));
@@ -3389,7 +3438,7 @@ mod tests {
         candidate.mtool_detected = true;
         candidate.engine = "Unity".into();
         let mut db = f.db.lock().unwrap();
-        db.sync_mtool_defaults(std::slice::from_ref(&candidate))
+        db.sync_scan_metadata(std::slice::from_ref(&candidate))
             .unwrap();
         let game = db.game(&game_id).unwrap();
         assert_eq!(game.launch_type, "DIRECT");

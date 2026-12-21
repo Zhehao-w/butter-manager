@@ -363,7 +363,7 @@ export default function App() {
       if (job.status === 'completed') {
         try {
           const before = gamesById;
-          const changed = await api.syncScanMtool(job.id);
+          const changed = await api.syncScanMetadata(job.id);
           if (currentScanId.current !== job.id) return;
           if (changed.length) {
             libraryEpoch.current++;

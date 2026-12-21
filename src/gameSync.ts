@@ -1,3 +1,4 @@
+import { tagKey } from './tags';
 import type { Game, GameEdit, LaunchConfiguration } from './types';
 
 export function launchConfiguration(game: GameEdit) {
@@ -33,7 +34,16 @@ function mergeUnedited<T extends GameEdit>(current: T, before: Game, incoming: G
 }
 
 export function mergeDetailDraft(draft: GameEdit, before: Game, incoming: Game): GameEdit {
-  return mergeUnedited(draft, before, incoming);
+  const next = mergeUnedited(draft, before, incoming);
+  if (!draft.tags || same(draft.tags, before.tags) || same(before.tags, incoming.tags)) return next;
+  const original = new Set(before.tags.map((t) => t.id));
+  const selected = new Set(draft.tags.map((t) => t.id));
+  const tags = incoming.tags.filter((t) => !original.has(t.id) || selected.has(t.id));
+  for (const tag of draft.tags) {
+    if (!original.has(tag.id) && !tags.some((t) => tagKey(t.name) === tagKey(tag.name)))
+      tags.push(tag);
+  }
+  return { ...next, tags };
 }
 
 export function mergeScanGame(current: Game, before: Game | undefined, incoming: Game): Game {

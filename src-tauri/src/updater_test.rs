@@ -1781,7 +1781,7 @@ fn folder_tags_on_update_preserve_choices_and_old_journals_can_roll_back_after_s
         let mut scan = scanner::analyze_directory(&f.old()).unwrap();
         scan.registered_id = Some(f.id.clone());
         scan.folder_tags = crate::folder_tags::extract("旧版 [全CG]");
-        db.sync_mtool_defaults(&[scan]).unwrap();
+        db.sync_scan_metadata(&[scan]).unwrap();
         let game = db.game(&f.id).unwrap();
         assert_eq!(game.auto_tag_ids.len(), 1);
         let mut edit: GameEdit =
@@ -1800,6 +1800,9 @@ fn folder_tags_on_update_preserve_choices_and_old_journals_can_roll_back_after_s
         s.title = folder.into();
         s.target_name = folder.into();
     });
+    let preview = f.store.get(&id).unwrap().items.remove(0).tag_preview;
+    assert_eq!(preview.added, ["步兵补丁"]);
+    assert_eq!(preview.removed, ["全CG"]);
     f.apply(&id).unwrap();
     {
         let mut db = f.db.lock().unwrap();
@@ -1815,7 +1818,7 @@ fn folder_tags_on_update_preserve_choices_and_old_journals_can_roll_back_after_s
         assert_eq!(game.auto_tag_ids.len(), 1);
         let mut scan = scanner::analyze_directory(Path::new(&game.install_path)).unwrap();
         scan.registered_id = Some(f.id.clone());
-        let synced = db.sync_mtool_defaults(&[scan]).unwrap().remove(0);
+        let synced = db.sync_scan_metadata(&[scan]).unwrap().remove(0);
         assert_eq!(synced.display_title, "新版本 v2");
         assert_eq!(synced.tags.len(), 3);
     }
@@ -2208,7 +2211,7 @@ fn rollback_accepts_only_scan_corrections_and_checks_old_files_before_retrieval(
         scan.registered_id = Some(f.id.clone());
         scan.status = "ready".into();
         scan.engine = engine.into();
-        let changed = f.db.lock().unwrap().sync_mtool_defaults(&[scan]).unwrap();
+        let changed = f.db.lock().unwrap().sync_scan_metadata(&[scan]).unwrap();
         assert_eq!(changed[0].engine, engine);
         let latest = f.db.lock().unwrap().latest_update_operations().unwrap();
         assert!(f.store.history_views(&latest)[0].items[0]
@@ -2233,4 +2236,117 @@ fn rollback_accepts_only_scan_corrections_and_checks_old_files_before_retrieval(
     assert!(f.rollback(&op).unwrap_err().to_string().contains(blocker));
     assert!(!f.store.has_pending_files());
     assert_eq!(fs::read(f.old().join("游戏.html")).unwrap(), b"new game");
+}
+
+#[test]
+fn rollback_preserves_manually_edited_title() {
+    let f = Fixture::new();
+    let id = f.plan_with(true, true, |s| {
+        s.target_name = "新版".into();
+        s.title = "新版".into();
+    });
+    f.apply(&id).unwrap();
+    {
+        let mut db = f.db.lock().unwrap();
+        let mut edit: GameEdit =
+            serde_json::from_value(serde_json::to_value(db.game(&f.id).unwrap()).unwrap()).unwrap();
+        edit.display_title = "自定义".into();
+        db.edit_game(edit).unwrap();
+    }
+    f.rollback(&id).unwrap();
+    let g = f.db.lock().unwrap().game(&f.id).unwrap();
+    assert_eq!(g.display_title, "自定义");
+    assert!(f.old().exists());
+}
+
+#[test]
+fn rollback_checks_occupied_destination_before_retrieving_files() {
+    let f = Fixture::new();
+    let id = f.plan_with(true, true, |s| {
+        s.target_name = "新版".into();
+        s.title = "新版".into();
+    });
+    f.apply(&id).unwrap();
+    fs::create_dir(f.old()).unwrap();
+    let latest = f.db.lock().unwrap().latest_update_operations().unwrap();
+    assert!(f.store.history_views(&latest)[0].items[0]
+        .rollback_blocker
+        .unwrap()
+        .contains("占用"));
+    let result = f.rollback(&id);
+
+    assert!(result.is_err());
+    assert!(!f.store.has_pending_files());
+    assert!(f.root.join("新版").exists());
+}
+
+#[test]
+fn update_rechecks_destination_after_preview() {
+    let f = Fixture::new();
+    let id = f.plan_with(true, true, |s| {
+        s.target_name = "新版".into();
+        s.title = "新版".into();
+    });
+    fs::create_dir(f.root.join("新版")).unwrap();
+    let result = f.apply(&id);
+
+    assert!(result.is_err());
+    assert!(f.source.exists());
+    assert!(f.old().exists());
+}
+
+#[test]
+fn legacy_rollback_discards_tags_detected_only_in_new_version() {
+    let f = Fixture::new();
+    let id = f.plan_with(true, true, |s| {
+        s.target_name = "新版 [全CG]".into();
+        s.title = "新版 [全CG]".into();
+    });
+    let mut p = f.store.get(&id).unwrap();
+    p.items[0].selection.tag_changes = None;
+    let mut json = serde_json::to_value(&p.items[0].update).unwrap();
+    json.as_object_mut().unwrap().remove("old_auto_tags");
+    p.items[0].update = serde_json::from_value(json).unwrap();
+    f.store.save(&p).unwrap();
+    f.apply(&id).unwrap();
+    {
+        let mut db = f.db.lock().unwrap();
+        let game = db.game(&f.id).unwrap();
+        let mut scan = scanner::analyze_directory(Path::new(&game.install_path)).unwrap();
+        scan.registered_id = Some(f.id.clone());
+        db.sync_scan_metadata(&[scan]).unwrap();
+    }
+    f.rollback(&id).unwrap();
+    let g = f.db.lock().unwrap().game(&f.id).unwrap();
+    assert!(g.tags.is_empty());
+}
+
+#[test]
+fn excluding_package_label_keeps_same_named_manual_tag() {
+    let mut f = Fixture::new();
+    let renamed = f.source.with_file_name("下载 v2 [全CG]");
+    fs::rename(&f.source, &renamed).unwrap();
+    f.source = renamed;
+    {
+        let mut db = f.db.lock().unwrap();
+        let mut edit: GameEdit =
+            serde_json::from_value(serde_json::to_value(db.game(&f.id).unwrap()).unwrap()).unwrap();
+        edit.tags = Some(vec![crate::domain::LibraryTag {
+            id: "".into(),
+            name: "全CG".into(),
+        }]);
+        db.edit_game(edit).unwrap();
+    }
+    let id = f.plan_with(true, true, |s| {
+        s.tag_changes = Some(TagChanges {
+            removed_ids: vec![],
+            added: vec![],
+            removed: vec!["全CG".into()],
+        })
+    });
+    f.apply(&id).unwrap();
+    let game = f.db.lock().unwrap().game(&f.id).unwrap();
+    assert_eq!(game.tags.len(), 1);
+    assert!(game.auto_tag_ids.is_empty());
+    assert!(game.ignored_folder_tags.is_empty());
 }

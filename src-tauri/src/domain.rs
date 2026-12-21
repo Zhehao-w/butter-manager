@@ -162,6 +162,10 @@ pub struct Game {
     pub favorite: bool,
     #[serde(default)]
     pub tags: Vec<LibraryTag>,
+    #[serde(default)]
+    pub auto_tag_ids: Vec<String>,
+    #[serde(default)]
+    pub ignored_folder_tags: Vec<String>,
     pub aliases: Vec<String>,
     pub save_paths: Vec<String>,
 }
@@ -308,7 +312,10 @@ pub struct ScanCandidate {
     pub import_source_id: Option<String>,
     #[serde(default)]
     pub directory_modified_ms: Option<u128>,
+    // Keep the raw folder for matching, version detection and association memories.
     pub suggested_title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_tags: Option<crate::folder_tags::FolderTags>,
     pub engine: String,
     #[serde(default)]
     pub save_paths: Vec<String>,

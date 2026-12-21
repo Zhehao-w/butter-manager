@@ -636,3 +636,35 @@
     flex-wrap: wrap;
   }
 }
+
+.import-settings-panel .tag-editor {
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+}
+.import-settings-panel .tag-editor legend {
+  padding: 0;
+  margin-bottom: 6px;
+  color: var(--field-label);
+}
+.import-settings-panel .tag-editor-selected .game-tag {
+  min-height: 28px;
+  padding: 3px 8px;
+  font-size: 12px;
+}
+.import-settings-panel .game-tag .auto-tag-mark {
+  flex: none;
+  padding-right: 5px;
+  border-right: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  font-size: 11px;
+}
+.import-settings-panel .tag-editor-options {
+  max-height: 108px;
+  overflow-y: auto;
+  padding: 3px;
+}
+.import-settings-panel .tag-editor-options button {
+  min-height: 28px;
+  padding: 4px 9px;
+  font-size: 12px;
+}

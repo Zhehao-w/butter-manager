@@ -47,6 +47,7 @@ export function scanResults(
       const choice = choices[candidate.install_path];
       return [
         candidate.suggested_title,
+        candidate.folder_tags?.title,
         candidate.install_path,
         candidate.engine,
         choice?.exe ?? suggestedPlayer(candidate) ?? '',

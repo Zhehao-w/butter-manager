@@ -220,6 +220,10 @@ pub(crate) fn analyze_bat(path: &Path, relative: String) -> BatAnalysis {
 }
 
 pub fn pending_candidate(path: &Path) -> Result<ScanCandidate> {
+    let folder = path
+        .file_name()
+        .and_then(|p| p.to_str())
+        .unwrap_or("Unknown");
     Ok(ScanCandidate {
         recommended_launch: None,
         review_launch: false,
@@ -231,11 +235,8 @@ pub fn pending_candidate(path: &Path) -> Result<ScanCandidate> {
             .and_then(|metadata| metadata.modified().ok())
             .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
             .map(|duration| duration.as_millis()),
-        suggested_title: path
-            .file_name()
-            .and_then(|p| p.to_str())
-            .unwrap_or("Unknown")
-            .into(),
+        suggested_title: folder.into(),
+        folder_tags: crate::folder_tags::extract(folder),
         engine: "Unknown".into(),
         save_paths: vec![],
         qsp: None,

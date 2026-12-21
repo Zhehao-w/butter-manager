@@ -195,8 +195,16 @@ pub(crate) fn reuse_analysis(
     cached
 }
 
+#[derive(Clone, Default, Deserialize, Serialize)]
+pub struct TagChanges {
+    pub added: Vec<crate::domain::LibraryTag>,
+    pub removed: Vec<String>,
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Selection {
+    #[serde(default)]
+    pub tag_changes: Option<TagChanges>,
     /// Missing in older journals/callers: inherit an update's saved strategy.
     #[serde(default)]
     pub mtool_strategy: Option<crate::domain::MToolStrategy>,
@@ -330,6 +338,9 @@ pub struct Item {
     payload_id: Option<String>,
 }
 impl Item {
+    pub(crate) fn folder_labels(&self) -> &[String] {
+        self.candidate.folder_tags.as_ref().map_or(&[], |f| &f.tags)
+    }
     fn terminal(&self) -> bool {
         matches!(
             self.state.as_str(),
@@ -809,6 +820,31 @@ impl ImportStore {
                 .existing_id
                 .as_ref()
                 .and_then(|id| games.iter().find(|g| &g.id == id));
+            // Missing changes in older journals must never clear existing tags on recovery.
+            let changes = selection
+                .tag_changes
+                .get_or_insert_with(TagChanges::default);
+            let mut names = HashSet::new();
+            if let Some(game) = existing {
+                names.extend(
+                    game.tags
+                        .iter()
+                        .filter(|tag| !game.auto_tag_ids.contains(&tag.id))
+                        .map(|tag| paths::normalize_alias(&tag.name)),
+                );
+            }
+            if let Some(labels) = &candidate.folder_tags {
+                names.extend(labels.missing_keys(existing));
+            }
+            for name in &changes.removed {
+                names.remove(&crate::db::tag_name(name)?.1);
+            }
+            for tag in &changes.added {
+                names.insert(crate::db::tag_name(&tag.name)?.1);
+            }
+            if names.len() > 32 || changes.added.len() > 32 {
+                blockers.push("每个游戏最多关联 32 个标签，请移除多余的标签".into());
+            }
             if selection.engine == "Unknown" && !selection.engine_override {
                 if candidate.engine != "Unknown"
                     && candidate
@@ -1094,7 +1130,18 @@ impl ImportStore {
         // Pending previews allow library maintenance. Recheck their sources against the
         // current records before writing manifests or moving any item in the batch.
         let games = database.lock().unwrap().games()?;
+        let mut library_tags = None;
         for item in plan.items.iter().filter(|item| item.state == "pending") {
+            if let Some(changes) = &item.selection.tag_changes {
+                for tag in changes.added.iter().filter(|tag| !tag.id.is_empty()) {
+                    if library_tags.is_none() {
+                        library_tags = Some(database.lock().unwrap().library_tags()?);
+                    }
+                    if !library_tags.as_ref().is_some_and(|tags| tags.contains(tag)) {
+                        return Err(invalid("所选标签已更名或删除，请重新确认导入计划"));
+                    }
+                }
+            }
             if source_is_registered(Path::new(&item.selection.source), &games) {
                 return Err(invalid(
                     "来源已在游戏库中登记，或包含已登记目录；请重新生成计划，使用扫描入库或目录关联",
@@ -1393,7 +1440,11 @@ impl ImportStore {
             } else {
                 paths::launch_file(&target, &item.selection.executable)?;
             }
-            plan.items[index].registered_id = Some(db.register_import(entry, &item.game_id)?);
+            plan.items[index].registered_id = Some(db.register_import(
+                entry,
+                &item.game_id,
+                item.selection.tag_changes.as_ref(),
+            )?);
             drop(db);
             self.checkpoint(plan, index, "cleanup")?;
         }
@@ -2110,6 +2161,7 @@ mod tests {
         let settings = f.db.lock().unwrap().settings().unwrap();
         let candidate = scanner::analyze_directory(&source).unwrap();
         let mut selection = Selection {
+            tag_changes: None,
             engine_override: false,
             version_manual: false,
             strategy_manual: false,
@@ -2202,6 +2254,7 @@ mod tests {
         let selections = candidates
             .iter()
             .map(|c| Selection {
+                tag_changes: None,
                 engine_override: false,
                 version_manual: false,
                 strategy_manual: false,
@@ -2330,12 +2383,16 @@ mod tests {
             let selections = candidates
                 .iter()
                 .map(|c| Selection {
+                    tag_changes: None,
                     engine_override: false,
                     version_manual: false,
                     strategy_manual: false,
                     mtool_strategy: None,
                     source: c.install_path.clone(),
-                    title: c.suggested_title.clone(),
+                    title: c
+                        .folder_tags
+                        .as_ref()
+                        .map_or_else(|| c.suggested_title.clone(), |labels| labels.title.clone()),
                     target_name: leaf_name(&c.install_path),
                     version: "v1.2.3".into(),
                     engine: "HTML".into(),
@@ -2641,9 +2698,33 @@ mod tests {
     }
 
     #[test]
+    fn deleted_import_tag_stops_batch_before_moving_any_source() {
+        let fixture = Fixture::new();
+        let a = fixture.game("新游戏");
+        let b = fixture.game("另一游戏");
+        let id = fixture.plan(&[a.clone(), b.clone()]);
+        let mut plan = fixture.store.get(&id).unwrap();
+        plan.items[1].selection.tag_changes = Some(TagChanges {
+            added: vec![crate::domain::LibraryTag {
+                id: "deleted".into(),
+                name: "剧情".into(),
+            }],
+            removed: vec![],
+        });
+        fixture.store.save(&plan).unwrap();
+        assert!(fixture
+            .apply(&id)
+            .unwrap_err()
+            .to_string()
+            .contains("所选标签"));
+        assert!(a.is_dir() && b.is_dir());
+        assert_eq!(fs::read_dir(&fixture.root).unwrap().count(), 0);
+    }
+
+    #[test]
     fn batch_preview_is_read_only_and_move_registers_unicode_documents_and_all_saves() {
         let fixture = Fixture::new();
-        let a = fixture.game("新游戏 v1.2 中文");
+        let a = fixture.game("新游戏 v1.2 中文 [全回想+无码]");
         let b = fixture.game("ゲーム [A] & B");
         let id = fixture.plan(&[a.clone(), b.clone()]);
         assert!(fixture.store.views()[0].recorded_at_ms.is_some());
@@ -2660,9 +2741,29 @@ mod tests {
             item.selection.working_directory = Some("missing-cwd".into());
             item.selection.mtool_loader = Some("loaders/missing.dll".into());
         }
+        preview.items[0].selection.tag_changes = Some(TagChanges {
+            added: vec![crate::domain::LibraryTag {
+                id: String::new(),
+                name: "手动".into(),
+            }],
+            removed: vec!["无码".into()],
+        });
         fixture.store.save(&preview).unwrap();
         let ids = fixture.apply(&id).unwrap();
         assert_eq!(ids.len(), 2);
+        let tagged = fixture.db.lock().unwrap().game(&ids[0]).unwrap();
+        assert_eq!(tagged.display_title, "新游戏 v1.2 中文");
+        assert_eq!(tagged.tags.len(), 2);
+        assert_eq!(tagged.ignored_folder_tags, ["无码"]);
+        assert_eq!(tagged.auto_tag_ids.len(), 1);
+        assert!(tagged.tags.iter().any(|t| t.name == "手动"));
+        let mut scan = scanner::analyze_directory(Path::new(&tagged.install_path)).unwrap();
+        scan.registered_id = Some(tagged.id.clone());
+        let mut db = fixture.db.lock().unwrap();
+        db.sync_mtool_defaults(&[scan]).unwrap();
+        assert_eq!(db.game(&tagged.id).unwrap().tags, tagged.tags);
+        drop(db);
+        assert!(Path::new(&tagged.install_path).ends_with("新游戏 v1.2 中文 [全回想+无码]"));
         let completed = fixture.store.views()[0]
             .items
             .iter()
@@ -2850,7 +2951,7 @@ mod tests {
         };
         f.db.lock()
             .unwrap()
-            .register_import(entry, &item.game_id)
+            .register_import(entry, &item.game_id, item.selection.tag_changes.as_ref())
             .unwrap();
         assert_eq!(f.apply(&id).unwrap(), vec![item.game_id.clone()]);
         assert_eq!(f.db.lock().unwrap().games().unwrap().len(), 1);
@@ -3153,7 +3254,11 @@ mod tests {
         let game_id =
             f.db.lock()
                 .unwrap()
-                .register_import(entry, &p.items[0].game_id)
+                .register_import(
+                    entry,
+                    &p.items[0].game_id,
+                    p.items[0].selection.tag_changes.as_ref(),
+                )
                 .unwrap();
         p.items[0].registered_id = Some(game_id);
         p.items[0].state = "cleanup".into();

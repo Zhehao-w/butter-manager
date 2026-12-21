@@ -258,6 +258,7 @@ impl Fixture {
     ) -> String {
         let candidate = scanner::analyze_directory(&self.source).unwrap();
         let mut selection = Selection {
+            tag_changes: None,
             engine_override: false,
             version_manual: false,
             strategy_manual: false,
@@ -1331,6 +1332,7 @@ fn source_containing_an_external_save_is_blocked_but_ordinary_payload_changes_ar
     let settings = f.db.lock().unwrap().settings().unwrap();
     let job = f.tasks.begin("plan", settings.game_root.clone()).unwrap();
     let selection = Selection {
+        tag_changes: None,
         engine_override: false,
         version_manual: false,
         strategy_manual: false,
@@ -1771,6 +1773,68 @@ fn locked_save_and_space_exhaustion_keep_both_versions_untouched() {
     assert!(f.source.exists());
     assert_eq!(fs::read(f.old().join("游戏.html")).unwrap(), b"old game");
 }
+#[test]
+fn folder_tags_on_update_preserve_choices_and_old_journals_can_roll_back_after_scan() {
+    let mut f = Fixture::new();
+    {
+        let mut db = f.db.lock().unwrap();
+        let mut scan = scanner::analyze_directory(&f.old()).unwrap();
+        scan.registered_id = Some(f.id.clone());
+        scan.folder_tags = crate::folder_tags::extract("旧版 [全CG]");
+        db.sync_mtool_defaults(&[scan]).unwrap();
+        let game = db.game(&f.id).unwrap();
+        assert_eq!(game.auto_tag_ids.len(), 1);
+        let mut edit: GameEdit =
+            serde_json::from_value(serde_json::to_value(&game).unwrap()).unwrap();
+        edit.tags.as_mut().unwrap().push(crate::domain::LibraryTag {
+            id: String::new(),
+            name: "剧情向".into(),
+        });
+        db.edit_game(edit).unwrap();
+    }
+    let renamed = f.source.with_file_name("下载 v2 [步兵补丁]");
+    fs::rename(&f.source, &renamed).unwrap();
+    f.source = renamed;
+    let folder = "新版本 v2 [全回想]";
+    let id = f.plan_with(true, true, |s| {
+        s.title = folder.into();
+        s.target_name = folder.into();
+    });
+    f.apply(&id).unwrap();
+    {
+        let mut db = f.db.lock().unwrap();
+        let game = db.game(&f.id).unwrap();
+        assert_eq!(game.display_title, folder);
+        assert_eq!(
+            game.tags
+                .iter()
+                .map(|tag| tag.name.as_str())
+                .collect::<Vec<_>>(),
+            ["剧情向", "步兵补丁"]
+        );
+        assert_eq!(game.auto_tag_ids.len(), 1);
+        let mut scan = scanner::analyze_directory(Path::new(&game.install_path)).unwrap();
+        scan.registered_id = Some(f.id.clone());
+        let synced = db.sync_mtool_defaults(&[scan]).unwrap().remove(0);
+        assert_eq!(synced.display_title, "新版本 v2");
+        assert_eq!(synced.tags.len(), 3);
+    }
+    f.rollback(&id).unwrap();
+    let game = f.db.lock().unwrap().game(&f.id).unwrap();
+    assert_eq!(
+        game.tags
+            .iter()
+            .map(|tag| tag.name.as_str())
+            .collect::<Vec<_>>(),
+        ["全CG", "剧情向"]
+    );
+    assert_eq!(game.auto_tag_ids.len(), 1);
+    assert_eq!(
+        f.db.lock().unwrap().game(&f.id).unwrap().display_title,
+        "我的游戏"
+    );
+}
+
 #[test]
 fn incoming_names_and_folder_are_committed_and_rollback_restores_original_identity() {
     let mut f = Fixture::new();

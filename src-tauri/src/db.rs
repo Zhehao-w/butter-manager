@@ -8,6 +8,7 @@ use std::path::Path;
 use uuid::Uuid;
 
 mod organization;
+pub(crate) use organization::tag_name;
 
 fn rebase_save_paths(
     tx: &rusqlite::Transaction<'_>,
@@ -184,7 +185,7 @@ impl Database {
         old: &crate::importer::VersionConfig,
         new: &crate::importer::VersionConfig,
     ) -> Result<()> {
-        self.commit_version_with_memory(id, operation, old, new, None)
+        self.commit_version_with_memory(id, operation, old, new, None, None)
     }
 
     pub fn commit_version_with_memory(
@@ -194,6 +195,7 @@ impl Database {
         old: &crate::importer::VersionConfig,
         new: &crate::importer::VersionConfig,
         memory: Option<&crate::importer::MemoryProfile>,
+        import: Option<&crate::importer::Item>,
     ) -> Result<()> {
         if self.version_operation(operation)?.as_deref() == Some("committed") {
             if self.version_config(id)? != *new {
@@ -209,6 +211,11 @@ impl Database {
         }
         let tx = self.connection.transaction()?;
         Self::write_version(&tx, id, new)?;
+        if let Some(item) = import {
+            if let Some(changes) = &item.selection.tag_changes {
+                Self::apply_import_tags(&tx, id, item.folder_labels(), changes)?;
+            }
+        }
         // Version titles belong to the current identity; keep existing aliases untouched.
         tx.execute("INSERT INTO version_history(operation,game_id,old_version,new_version,status) VALUES(?1,?2,?3,?4,'committed')", params![operation,id,old.version,new.version])?;
         // Refresh the intake time and reopen completed games only on the first commit.
@@ -233,6 +240,7 @@ impl Database {
         operation: &str,
         new: &crate::importer::VersionConfig,
         old: &crate::importer::VersionConfig,
+        auto_tags: Option<&[crate::domain::LibraryTag]>,
     ) -> Result<()> {
         if self.version_operation(operation)?.as_deref() == Some("rolled_back") {
             return Ok(());
@@ -245,6 +253,20 @@ impl Database {
         }
         let tx = self.connection.transaction()?;
         Self::write_version(&tx, id, old)?;
+        if let Some(tags) = auto_tags {
+            Self::clear_auto_tags(&tx, id)?;
+            // Never recreate deleted tags or override later manual assignments.
+            for tag in tags {
+                tx.execute(
+                    "INSERT OR IGNORE INTO folder_tag_state(game_id,name_key,tag_id)
+                    SELECT ?1,name_key,id FROM library_tags WHERE id=?2 AND name_key=?3
+                    AND NOT EXISTS(SELECT 1 FROM game_tags WHERE game_id=?1 AND tag_id=?2)
+                    AND (SELECT count(*) FROM game_tags WHERE game_id=?1)<32",
+                    params![id, tag.id, normalize_alias(&tag.name)],
+                )?;
+                tx.execute("INSERT OR IGNORE INTO game_tags(game_id,tag_id) SELECT game_id,tag_id FROM folder_tag_state WHERE game_id=?1 AND tag_id=?2",params![id,tag.id])?;
+            }
+        }
         tx.execute(
             "UPDATE version_history SET status='rolled_back' WHERE operation=?1 AND game_id=?2",
             params![operation, id],
@@ -311,7 +333,7 @@ impl Database {
         connection.busy_timeout(std::time::Duration::from_secs(5))?;
         connection.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")?;
         let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        if version > 15 {
+        if version > 16 {
             return Err(Error::Validation("数据库版本较新，当前程序无法打开".into()));
         }
         if version == 0 {
@@ -405,6 +427,11 @@ impl Database {
         if version < 15 {
             let transaction = connection.unchecked_transaction()?;
             transaction.execute_batch(include_str!("../migrations/015_mtool_strategy.sql"))?;
+            transaction.commit()?;
+        }
+        if version < 16 {
+            let transaction = connection.unchecked_transaction()?;
+            transaction.execute_batch(include_str!("../migrations/016_folder_tags.sql"))?;
             transaction.commit()?;
         }
         Ok(Self { connection })
@@ -562,10 +589,14 @@ impl Database {
         self.register_entries_with_ids(entries, cancelled, progress, None)
     }
 
-    pub fn register_import(&mut self, entry: RegistrationEntry, id: &str) -> Result<String> {
-        let ids = [id.to_owned()];
+    pub fn register_import(
+        &mut self,
+        entry: RegistrationEntry,
+        id: &str,
+        changes: Option<&crate::importer::TagChanges>,
+    ) -> Result<String> {
         Ok(self
-            .register_entries_with_ids(&[entry], &|| false, &|_, _| {}, Some(&ids))?
+            .register_entries_with_ids(&[entry], &|| false, &|_, _| {}, Some((id, changes)))?
             .remove(0))
     }
 
@@ -574,7 +605,7 @@ impl Database {
         entries: &[RegistrationEntry],
         cancelled: &dyn Fn() -> bool,
         progress: &dyn Fn(usize, &str),
-        planned: Option<&[String]>,
+        planned: Option<(&str, Option<&crate::importer::TagChanges>)>,
     ) -> Result<Vec<String>> {
         let transaction = self.connection.transaction()?;
         let mut ids = Vec::new();
@@ -590,7 +621,7 @@ impl Database {
                 .query_row([&key], |r| r.get::<_, String>(0))
                 .optional()?;
             if let Some(id) = existing {
-                if planned.is_some_and(|ids| ids[index] != id) {
+                if planned.is_some_and(|(expected, _)| expected != id) {
                     return Err(Error::Validation(
                         "目标被其他游戏记录占用，导入已停止".into(),
                     ));
@@ -599,7 +630,10 @@ impl Database {
                 progress(index + 1, &candidate.install_path);
                 continue;
             }
-            let id = planned.map_or_else(|| Uuid::new_v4().to_string(), |ids| ids[index].clone());
+            let id = planned.map_or_else(
+                || Uuid::new_v4().to_string(),
+                |(expected, _)| expected.to_owned(),
+            );
             if let Some(config) = &entry.external_player {
                 crate::external_player::validate(
                     Path::new(&candidate.install_path),
@@ -634,7 +668,22 @@ impl Database {
             } else {
                 "detected"
             };
-            transaction.prepare_cached("INSERT INTO games(id,canonical_title,display_title,install_path,install_path_key,main_executable,engine,current_version,version_source,working_directory,launch_type,mtool_target_exe,launch_source,engine_source) VALUES(?1,?2,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12)")?.execute(params![id,candidate.suggested_title,candidate.install_path,key,entry.executable,candidate.engine,entry.version,entry.version_source,work,mode,if mtool { entry.executable.as_deref() } else { None },source])?;
+            // Import already has a confirmed (possibly manually edited) title.
+            let title = candidate
+                .folder_tags
+                .as_ref()
+                .filter(|_| planned.is_none())
+                .map_or(&candidate.suggested_title, |labels| &labels.title);
+            transaction.prepare_cached("INSERT INTO games(id,canonical_title,display_title,install_path,install_path_key,main_executable,engine,current_version,version_source,working_directory,launch_type,mtool_target_exe,launch_source,engine_source) VALUES(?1,?2,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12)")?.execute(params![id,title,candidate.install_path,key,entry.executable,candidate.engine,entry.version,entry.version_source,work,mode,if mtool { entry.executable.as_deref() } else { None },source])?;
+            let labels = candidate
+                .folder_tags
+                .as_ref()
+                .map_or(&[][..], |f| f.tags.as_slice());
+            if let Some((_, Some(changes))) = planned {
+                Self::apply_import_tags(&transaction, &id, labels, changes)?;
+            } else {
+                Self::add_folder_tags(&transaction, &id, labels)?;
+            }
             transaction.execute(
                 "UPDATE games SET mtool_strategy=?2 WHERE id=?1",
                 params![id, entry.mtool_strategy.as_str()],
@@ -706,6 +755,22 @@ impl Database {
             let root = Path::new(&game.install_path);
             let bakin = candidate.engine == "RPG Developer Bakin";
             let mut changed = false;
+            if let Some(labels) = &candidate.folder_tags {
+                let missing = labels.missing(&game);
+                if game.tags.len() + missing.len() <= 32 {
+                    Self::add_folder_tags(&tx, id, &missing)?;
+                    changed = !missing.is_empty();
+                    // Only rewrite folder-derived titles. Never rename a directory or a custom title.
+                    if game.display_title == candidate.suggested_title
+                        || game.canonical_title == candidate.suggested_title
+                    {
+                        tx.execute("UPDATE games SET display_title=CASE WHEN display_title=?2 THEN ?3 ELSE display_title END,
+                        canonical_title=CASE WHEN canonical_title=?2 THEN ?3 ELSE canonical_title END WHERE id=?1",
+                        params![id,candidate.suggested_title,labels.title])?;
+                        changed = true;
+                    }
+                }
+            }
             // Unknown can always be filled. Refresh known engines only for verified upgrades.
             let verified_qsp = candidate.engine == "QSP"
                 && candidate.qsp.as_ref().is_some_and(|q| {
@@ -1000,6 +1065,8 @@ impl Database {
                         })?,
                     favorite: row.get(17)?,
                     tags: vec![],
+                    auto_tag_ids: vec![],
+                    ignored_folder_tags: vec![],
                     aliases: vec![],
                     save_paths: vec![],
                 })
@@ -1064,7 +1131,7 @@ impl Database {
     pub fn clear_library(&mut self) -> Result<ResetReport> {
         self.connection.execute_batch("PRAGMA secure_delete=ON;")?;
         let transaction = self.connection.transaction()?;
-        transaction.execute_batch("DROP TABLE game_tags; DROP TABLE library_tags; DROP TABLE import_memories; DROP TABLE duplicate_reviews; DROP TABLE version_history; DROP TABLE launch_history; DROP TABLE aliases; DROP TABLE save_paths; DROP TABLE games; DROP TABLE settings;")?;
+        transaction.execute_batch("DROP TABLE folder_tag_state; DROP TABLE game_tags; DROP TABLE library_tags; DROP TABLE import_memories; DROP TABLE duplicate_reviews; DROP TABLE version_history; DROP TABLE launch_history; DROP TABLE aliases; DROP TABLE save_paths; DROP TABLE games; DROP TABLE settings;")?;
         transaction.execute_batch(include_str!("../migrations/001_initial.sql"))?;
         transaction.execute_batch(include_str!("../migrations/002_working_directory.sql"))?;
         transaction.execute_batch(include_str!("../migrations/003_launch_history.sql"))?;
@@ -1080,6 +1147,7 @@ impl Database {
         transaction.execute_batch(include_str!("../migrations/013_library_organization.sql"))?;
         transaction.execute_batch(include_str!("../migrations/014_launch_arguments.sql"))?;
         transaction.execute_batch(include_str!("../migrations/015_mtool_strategy.sql"))?;
+        transaction.execute_batch(include_str!("../migrations/016_folder_tags.sql"))?;
         transaction.commit()?;
         // Logical reset has committed. A compaction failure must not leave stale records in the UI.
         let warning = self.compact_reset_file().err().map(|error| {
@@ -1393,7 +1461,7 @@ mod tests {
         let before = serde_json::to_value(db.game(&id).unwrap()).unwrap();
         let history = db.launch_history(&id).unwrap();
         db.connection
-            .execute_batch("ALTER TABLE games DROP COLUMN mtool_strategy; PRAGMA user_version=14;")
+            .execute_batch("DROP TABLE folder_tag_state;ALTER TABLE games DROP COLUMN mtool_strategy; PRAGMA user_version=14;")
             .unwrap();
         drop(db);
         let mut db = Database::open(&path).unwrap();
@@ -1455,7 +1523,7 @@ mod tests {
         let before = serde_json::to_value(db.game(&id).unwrap()).unwrap();
         let history = db.launch_history(&id).unwrap();
         db.connection
-            .execute_batch("ALTER TABLE games DROP COLUMN mtool_strategy;ALTER TABLE games DROP COLUMN launch_arguments;PRAGMA user_version=13;")
+            .execute_batch("DROP TABLE folder_tag_state;ALTER TABLE games DROP COLUMN mtool_strategy;ALTER TABLE games DROP COLUMN launch_arguments;PRAGMA user_version=13;")
             .unwrap();
         drop(db);
         let mut db = Database::open(&path).unwrap();
@@ -1465,7 +1533,7 @@ mod tests {
             db.connection
                 .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            15
+            16
         );
         let mut edit = draft(&db.game(&id).unwrap());
         edit.launch_arguments = Some(r#"-dx11 --profile "my saves""#.into());
@@ -1498,7 +1566,7 @@ mod tests {
             db.connection
                 .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            15
+            16
         );
         assert!(db.games().unwrap().is_empty());
     }
@@ -1517,7 +1585,7 @@ mod tests {
             .unwrap();
         let before = serde_json::to_string(&db.games().unwrap()).unwrap();
         db.connection
-            .execute_batch("ALTER TABLE games DROP COLUMN mtool_strategy;ALTER TABLE games DROP COLUMN launch_arguments;DROP TABLE game_tags;DROP TABLE library_tags;ALTER TABLE games DROP COLUMN favorite;DROP TABLE import_memories;PRAGMA user_version=11;")
+            .execute_batch("DROP TABLE folder_tag_state;ALTER TABLE games DROP COLUMN mtool_strategy;ALTER TABLE games DROP COLUMN launch_arguments;DROP TABLE game_tags;DROP TABLE library_tags;ALTER TABLE games DROP COLUMN favorite;DROP TABLE import_memories;PRAGMA user_version=11;")
             .unwrap();
         drop(db);
         let db = Database::open(&path).unwrap();
@@ -1527,7 +1595,7 @@ mod tests {
             db.connection
                 .query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))
                 .unwrap(),
-            15
+            16
         );
         assert!(!db
             .connection
@@ -1549,7 +1617,7 @@ mod tests {
         new.version = "v0.8".into();
         db.fail_version_commit(true).unwrap();
         assert!(db
-            .commit_version_with_memory("game", "op", &old, &new, Some(&profile))
+            .commit_version_with_memory("game", "op", &old, &new, Some(&profile), None)
             .is_err());
         assert!(db.import_memories(None).unwrap().is_empty());
         assert_eq!(db.version_config("game").unwrap(), old);
@@ -1557,27 +1625,27 @@ mod tests {
         // Failure writing memory also rolls back the version transaction.
         db.connection.execute_batch("CREATE TEMP TRIGGER fail_memory BEFORE INSERT ON import_memories BEGIN SELECT RAISE(ABORT,'fixture'); END;").unwrap();
         assert!(db
-            .commit_version_with_memory("game", "op", &old, &new, Some(&profile))
+            .commit_version_with_memory("game", "op", &old, &new, Some(&profile), None)
             .is_err());
         assert_eq!(db.version_config("game").unwrap(), old);
         assert!(db.version_history("game").unwrap().is_empty());
         db.connection
             .execute_batch("DROP TRIGGER fail_memory;")
             .unwrap();
-        db.commit_version_with_memory("game", "op", &old, &new, Some(&profile))
+        db.commit_version_with_memory("game", "op", &old, &new, Some(&profile), None)
             .unwrap();
         drop(db);
         let mut db = Database::open(&path).unwrap();
         let memory = db.import_memories(Some("game")).unwrap().remove(0);
-        db.commit_version_with_memory("game", "op", &old, &new, Some(&profile))
+        db.commit_version_with_memory("game", "op", &old, &new, Some(&profile), None)
             .unwrap();
         assert_eq!(db.import_memories(None).unwrap().len(), 1);
         db.forget_import_memory("game", &memory.id).unwrap();
-        db.commit_version_with_memory("game", "op", &old, &new, Some(&profile))
+        db.commit_version_with_memory("game", "op", &old, &new, Some(&profile), None)
             .unwrap();
         assert!(db.import_memories(None).unwrap().is_empty());
         assert!(db.game("game").unwrap().aliases.is_empty());
-        db.rollback_version("game", "op", &new, &old).unwrap();
+        db.rollback_version("game", "op", &new, &old, None).unwrap();
         assert!(db.import_memories(None).unwrap().is_empty());
     }
 
@@ -1591,13 +1659,27 @@ mod tests {
             let old = db.version_config(id).unwrap();
             let mut new = old.clone();
             new.version = "v1".into();
-            db.commit_version_with_memory(id, &format!("{id}-first"), &old, &new, Some(&profile))
-                .unwrap();
-            db.rollback_version(id, &format!("{id}-first"), &new, &old)
+            db.commit_version_with_memory(
+                id,
+                &format!("{id}-first"),
+                &old,
+                &new,
+                Some(&profile),
+                None,
+            )
+            .unwrap();
+            db.rollback_version(id, &format!("{id}-first"), &new, &old, None)
                 .unwrap();
             assert!(!db.import_memories(Some(id)).unwrap().is_empty());
-            db.commit_version_with_memory(id, &format!("{id}-second"), &old, &new, Some(&profile))
-                .unwrap();
+            db.commit_version_with_memory(
+                id,
+                &format!("{id}-second"),
+                &old,
+                &new,
+                Some(&profile),
+                None,
+            )
+            .unwrap();
         }
         assert_eq!(db.import_memories(None).unwrap().len(), 2);
         let a = db.import_memories(Some("a")).unwrap().remove(0);
@@ -1642,8 +1724,10 @@ mod tests {
         assert_eq!(db.game("game").unwrap().created_at, imported_time);
         db.record_launch("game").unwrap();
         assert_eq!(db.game("game").unwrap().created_at, imported_time);
-        db.rollback_version("game", "update", &new, &old).unwrap();
-        db.rollback_version("game", "update", &new, &old).unwrap();
+        db.rollback_version("game", "update", &new, &old, None)
+            .unwrap();
+        db.rollback_version("game", "update", &new, &old, None)
+            .unwrap();
         assert_eq!(db.game("game").unwrap().created_at, imported_time);
         // A separate update refreshes again, even after a previous update was rolled back.
         db.connection
@@ -1672,7 +1756,7 @@ mod tests {
         }
         let before = serde_json::to_string(&db.games().unwrap()).unwrap();
         db.connection
-            .execute_batch("ALTER TABLE games DROP COLUMN mtool_strategy;ALTER TABLE games DROP COLUMN launch_arguments;DROP TABLE game_tags;DROP TABLE library_tags;ALTER TABLE games DROP COLUMN favorite;DROP TABLE import_memories;DROP TABLE duplicate_reviews;")
+            .execute_batch("DROP TABLE folder_tag_state;ALTER TABLE games DROP COLUMN mtool_strategy;ALTER TABLE games DROP COLUMN launch_arguments;DROP TABLE game_tags;DROP TABLE library_tags;ALTER TABLE games DROP COLUMN favorite;DROP TABLE import_memories;DROP TABLE duplicate_reviews;")
             .unwrap();
         db.connection
             .execute_batch(include_str!("../migrations/010_duplicate_ignores.sql"))
@@ -1717,7 +1801,7 @@ mod tests {
         let before = serde_json::to_string(&db.games().unwrap()).unwrap();
         db.connection
             .execute_batch(
-                "ALTER TABLE games DROP COLUMN mtool_strategy;ALTER TABLE games DROP COLUMN launch_arguments;DROP TABLE game_tags;DROP TABLE library_tags;ALTER TABLE games DROP COLUMN favorite;DROP TABLE import_memories;DROP TABLE duplicate_reviews;PRAGMA user_version=9;",
+                "DROP TABLE folder_tag_state;ALTER TABLE games DROP COLUMN mtool_strategy;ALTER TABLE games DROP COLUMN launch_arguments;DROP TABLE game_tags;DROP TABLE library_tags;ALTER TABLE games DROP COLUMN favorite;DROP TABLE import_memories;DROP TABLE duplicate_reviews;PRAGMA user_version=9;",
             )
             .unwrap();
         drop(db);
@@ -1748,7 +1832,7 @@ mod tests {
             db.connection
                 .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            15
+            16
         );
         assert!(!db
             .connection
@@ -1774,7 +1858,7 @@ mod tests {
         let history = db.launch_history(&id).unwrap();
         db.connection
             .execute_batch(
-                "ALTER TABLE games DROP COLUMN mtool_strategy;ALTER TABLE games DROP COLUMN launch_arguments;DROP TABLE game_tags;DROP TABLE library_tags;ALTER TABLE games DROP COLUMN favorite;DROP TABLE import_memories;DROP TABLE duplicate_reviews;DROP TABLE version_history;PRAGMA user_version=8;",
+                "DROP TABLE folder_tag_state;ALTER TABLE games DROP COLUMN mtool_strategy;ALTER TABLE games DROP COLUMN launch_arguments;DROP TABLE game_tags;DROP TABLE library_tags;ALTER TABLE games DROP COLUMN favorite;DROP TABLE import_memories;DROP TABLE duplicate_reviews;DROP TABLE version_history;PRAGMA user_version=8;",
             )
             .unwrap();
         drop(db);
@@ -1789,7 +1873,7 @@ mod tests {
             db.connection
                 .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            15
+            16
         );
         assert!(!db
             .connection
@@ -1798,6 +1882,71 @@ mod tests {
             .exists([])
             .unwrap());
     }
+    #[test]
+    fn folder_tags_register_and_backfill_once_without_replacing_manual_metadata() {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = "月光花园 v1.20【去码补丁+全CG+dlc】";
+        let root = temp.path().join(folder);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("Game.exe"), b"fixture").unwrap();
+        let mut db = Database::open(&temp.path().join("fixture.db")).unwrap();
+        let mut scan = analyze_directory(&root).unwrap();
+        let id = db.register(std::slice::from_ref(&scan)).unwrap().remove(0);
+        let game = db.game(&id).unwrap();
+        assert_eq!(game.display_title, "月光花园 v1.20");
+        assert_eq!(game.current_version, "v1.20");
+        assert_eq!(game.tags.len(), 3);
+        assert!(root.exists());
+        scan.registered_id = Some(id.clone());
+        let mut edit: GameEdit =
+            serde_json::from_value(serde_json::to_value(&game).unwrap()).unwrap();
+        edit.display_title = "手动名称".into();
+        edit.canonical_title = folder.into();
+        edit.tags = Some(
+            vec!["自定义", "ＤＬＣ"]
+                .into_iter()
+                .map(|name| crate::domain::LibraryTag {
+                    id: String::new(),
+                    name: name.into(),
+                })
+                .collect(),
+        );
+        db.edit_game(edit).unwrap();
+        let mut incomplete = scan.clone();
+        incomplete.status = "incomplete".into();
+        assert!(db.sync_mtool_defaults(&[incomplete]).unwrap().is_empty());
+        let changed = db
+            .sync_mtool_defaults(std::slice::from_ref(&scan))
+            .unwrap()
+            .remove(0);
+        assert_eq!(changed.display_title, "手动名称");
+        assert_eq!(changed.canonical_title, game.canonical_title);
+        assert_eq!(changed.tags.len(), 2);
+        assert_eq!(changed.ignored_folder_tags.len(), 2);
+        assert!(changed.tags.iter().any(|t| t.name == "自定义"));
+        assert_eq!(db.library_tags().unwrap().len(), 4);
+        assert!(db
+            .sync_mtool_defaults(std::slice::from_ref(&scan))
+            .unwrap()
+            .is_empty());
+        assert_eq!(db.game(&id).unwrap().updated_at, changed.updated_at);
+        scan.folder_tags = crate::folder_tags::extract("Game [新补丁]");
+        let mut full: GameEdit =
+            serde_json::from_value(serde_json::to_value(&changed).unwrap()).unwrap();
+        full.display_title = folder.into();
+        full.tags = Some(
+            (0..32)
+                .map(|i| crate::domain::LibraryTag {
+                    id: String::new(),
+                    name: format!("标签{i}"),
+                })
+                .collect(),
+        );
+        db.edit_game(full).unwrap();
+        assert!(db.sync_mtool_defaults(&[scan]).unwrap().is_empty());
+        assert_eq!(db.game(&id).unwrap().display_title, folder);
+    }
+
     #[test]
     fn scan_fills_only_unconfigured_saves_and_new_import_uses_target_relative_paths() {
         let temp = tempfile::tempdir().unwrap();
@@ -1848,7 +1997,7 @@ mod tests {
             version_source: "manual".into(),
             working_directory: ".".into(),
         };
-        let id = db.register_import(entry, "new-import").unwrap();
+        let id = db.register_import(entry, "new-import", None).unwrap();
         assert_eq!(db.game(&id).unwrap().save_paths, vec!["<GAME>/SaveData"]);
     }
 
@@ -2254,7 +2403,7 @@ mod tests {
             db.connection
                 .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            15
+            16
         );
     }
     #[test]

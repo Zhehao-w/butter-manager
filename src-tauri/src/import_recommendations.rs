@@ -139,12 +139,30 @@ impl<'a> MatchIndex<'a> {
             let folder = Path::new(&folder)
                 .file_name()
                 .map(|part| part.to_string_lossy());
+            // A cleaned display title must not erase an edition boundary during matching.
+            let edition = folder
+                .as_deref()
+                .and_then(crate::folder_tags::extract)
+                .filter(|info| {
+                    info.tags
+                        .iter()
+                        .any(|tag| matches!(tag.trim_end_matches("补丁"), "DLC" | "后日谈"))
+                });
             let names: Vec<_> = [&game.canonical_title, &game.display_title]
                 .into_iter()
                 .chain(game.aliases.iter())
                 .map(String::as_str)
                 .chain(folder.as_deref())
-                .map(Name::new)
+                .map(|title| {
+                    if edition
+                        .as_ref()
+                        .is_some_and(|metadata| metadata.title == title)
+                    {
+                        Name::new(folder.as_deref().unwrap_or(title))
+                    } else {
+                        Name::new(title)
+                    }
+                })
                 .collect();
             let keys: HashSet<_> = names.iter().flat_map(Name::keys).collect();
             for key in keys {
@@ -696,6 +714,8 @@ mod tests {
             play_status: PlayStatus::Unplayed,
             favorite: false,
             tags: vec![],
+            auto_tag_ids: vec![],
+            ignored_folder_tags: vec![],
             aliases: vec![],
             save_paths: vec![],
         }
@@ -1447,6 +1467,29 @@ mod tests {
         assert_eq!(pairs[0].confidence, "review");
         assert!(pairs[0].reason.contains("特色启动文件一致"));
         assert!(pairs[0].reason.contains("外部存档路径一致"));
+    }
+
+    #[test]
+    fn folder_tags_never_hide_a_dlc_or_afterstory_from_duplicate_checks() {
+        for label in ["DLC", "后日谈", "DLC补丁", "后日谈补丁", "後日談補丁"] {
+            let base = game(
+                "a",
+                "Moonlight Garden",
+                Path::new("Z:/absent/Moonlight Garden"),
+            );
+            let bundle = game(
+                "b",
+                "Moonlight Garden",
+                Path::new(&format!("Z:/absent/Moonlight Garden [{label}]")),
+            );
+            assert!(
+                MatchIndex::new(&[base, bundle])
+                    .library_pairs(&|| false, &|_| {})
+                    .unwrap()
+                    .is_empty(),
+                "{label}"
+            );
+        }
     }
 
     #[test]

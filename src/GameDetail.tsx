@@ -859,6 +859,7 @@ export function GameDetail({
               </div>
               <TagEditor
                 tags={draft.tags ?? []}
+                autoIds={game.auto_tag_ids}
                 available={libraryTags}
                 value={tagInput}
                 onInput={setTagInput}

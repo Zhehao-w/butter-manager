@@ -181,13 +181,30 @@ export function LibraryBatchActions({
   );
 }
 
-export function GameTags({ tags }: { tags: LibraryTag[] }) {
+// Import drafts use normalized names until new tags have persistent IDs.
+type TagSource = { automatic?: Set<string>; autoIds?: string[] };
+
+function tagTone(tag: LibraryTag | string, source: TagSource) {
+  const name = tagKey(typeof tag === 'string' ? tag : tag.name);
+  if (typeof tag !== 'string' && !source.automatic?.has(name) && !source.autoIds?.includes(tag.id))
+    return undefined;
+  if (name.endsWith('补丁')) return 'patch';
+  if (name === 'dlc') return 'dlc';
+  if (name === '后日谈') return 'story';
+  if (name.startsWith('全cg')) return 'cg';
+  if (name.startsWith('全回想')) return 'replay';
+  if (/中文|汉化|翻|官中/.test(name)) return 'translation';
+  return 'edition';
+}
+
+export function GameTags({ tags, ...source }: { tags: (LibraryTag | string)[] } & TagSource) {
   if (!tags.length) return null;
+  const names = tags.map((tag) => (typeof tag === 'string' ? tag : tag.name));
   return (
-    <span className="game-tags" title={tags.map((tag) => tag.name).join(' · ')}>
-      {tags.slice(0, 2).map((tag) => (
-        <span className="game-tag" key={tag.id || tag.name}>
-          {tag.name}
+    <span className="game-tags" title={names.join(' · ')}>
+      {names.slice(0, 2).map((name, index) => (
+        <span className="game-tag" data-tone={tagTone(tags[index], source)} key={name}>
+          {name}
         </span>
       ))}
       {tags.length > 2 && <span className="game-tag tag-overflow">+{tags.length - 2}</span>}
@@ -202,31 +219,40 @@ export function TagEditor({
   onInput,
   onChange,
   onManageTags,
+  disabled,
+  automatic,
+  autoIds,
 }: {
   tags: LibraryTag[];
   available: LibraryTag[];
   value: string;
   onInput: (value: string) => void;
   onChange: (tags: LibraryTag[]) => void;
-  onManageTags: () => void;
-}) {
+  onManageTags?: () => void;
+  disabled?: boolean;
+} & TagSource) {
+  const selectedKeys = new Set(tags.map((tag) => tagKey(tag.name)));
+  const options = available.filter((tag) => !selectedKeys.has(tagKey(tag.name)));
   const add = () => {
+    if (tags.length >= 32) return;
     onChange(appendTag(tags, value, available));
     onInput('');
   };
   return (
-    <fieldset className="tag-editor">
-      <legend>自定义标签</legend>
+    <fieldset className="tag-editor" disabled={disabled}>
+      <legend>{automatic ? '游戏标签' : '自定义标签'}</legend>
       <div className="tag-editor-selected">
         {tags.map((tag, index) => (
           <button
             type="button"
             className="game-tag"
-            key={tag.id || tag.name}
+            data-tone={tagTone(tag, { automatic, autoIds })}
+            key={tagKey(tag.name)}
             title={`移除标签 ${tag.name}`}
             aria-label={`移除标签 ${tag.name}`}
             onClick={() => onChange(tags.filter((_, i) => i !== index))}
           >
+            {automatic?.has(tagKey(tag.name)) && <span className="auto-tag-mark">自动</span>}
             <span>{tag.name}</span>
             <Icon name="close" size={12} />
           </button>
@@ -236,7 +262,7 @@ export function TagEditor({
       <div className="tag-editor-input">
         <input
           aria-label="新标签"
-          placeholder="输入标签名称"
+          placeholder={automatic ? '输入新标签，按 Enter 添加' : '输入标签名称'}
           value={value}
           onChange={(event) => onInput(event.target.value)}
           onKeyDown={(event) => {
@@ -250,28 +276,30 @@ export function TagEditor({
           添加
         </button>
       </div>
-      <div className="tag-editor-actions">
-        <span className="muted">每个标签最多 40 个字符，每个游戏最多 32 个；保存资料后生效。</span>
-        <button type="button" onClick={onManageTags}>
-          <Icon name="tag" size={14} />
-          管理标签
-        </button>
-      </div>
-      {available.some((tag) => !tags.some((selected) => selected.id === tag.id)) && (
+      {onManageTags && (
+        <div className="tag-editor-actions">
+          <span className="muted">
+            每个标签最多 40 个字符，每个游戏最多 32 个；保存资料后生效。
+          </span>
+          <button type="button" onClick={onManageTags}>
+            <Icon name="tag" size={14} />
+            管理标签
+          </button>
+        </div>
+      )}
+      {options.length > 0 && (
         <div className="tag-editor-options" role="group" aria-label="选择标签">
           <span className="tag-editor-label">选择标签</span>
-          {available
-            .filter((tag) => !tags.some((selected) => selected.id === tag.id))
-            .map((tag) => (
-              <button
-                type="button"
-                key={tag.id}
-                disabled={tags.length >= 32}
-                onClick={() => onChange([...tags, tag])}
-              >
-                {tag.name}
-              </button>
-            ))}
+          {options.map((tag) => (
+            <button
+              type="button"
+              key={tag.id || tag.name}
+              disabled={tags.length >= 32}
+              onClick={() => onChange([...tags, tag])}
+            >
+              {tag.name}
+            </button>
+          ))}
         </div>
       )}
     </fieldset>

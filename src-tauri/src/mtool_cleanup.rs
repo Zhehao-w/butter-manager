@@ -700,6 +700,7 @@ mod tests {
                     settings,
                     vec![candidate],
                     vec![Selection {
+                        tag_changes: None,
                         engine_override: false,
                         version_manual: false,
                         strategy_manual: false,

@@ -9,6 +9,23 @@ pub struct GameIdentity {
     pub canonical_title: String,
 }
 impl GameIdentity {
+    // A full scan may have cleaned the folder-derived title of a pre-feature update.
+    fn after_scan(&self) -> Self {
+        let mut result = self.clone();
+        if let Some(folder) = Path::new(&self.install_path)
+            .file_name()
+            .and_then(|s| s.to_str())
+        {
+            if let Some(metadata) = crate::folder_tags::extract(folder) {
+                for title in [&mut result.display_title, &mut result.canonical_title] {
+                    if title == folder {
+                        *title = metadata.title.clone();
+                    }
+                }
+            }
+        }
+        result
+    }
     pub fn from_game(game: &Game) -> Self {
         Self {
             install_path: game.install_path.clone(),
@@ -95,6 +112,8 @@ pub struct UpdateData {
     old_digest: String,
     old_updated_at: String,
     old_save_paths: Vec<String>,
+    #[serde(default)]
+    old_auto_tags: Option<Vec<crate::domain::LibraryTag>>,
     #[serde(default)]
     ready_digest: Option<String>,
     #[serde(default)]
@@ -605,6 +624,8 @@ fn dummy_game() -> Game {
         play_status: Default::default(),
         favorite: false,
         tags: vec![],
+        auto_tag_ids: vec![],
+        ignored_folder_tags: vec![],
         aliases: vec![],
         save_paths: vec![],
     }
@@ -1012,9 +1033,15 @@ impl ImportStore {
         let operation = format!("{}:{index}", plan.id);
         validate_record(&plan.id, &plan.root, index, &item)?;
         require_identity(Path::new(&plan.root), Some(&plan.root_id))?;
+        let scanned;
+        let mut from = from;
         {
             let db = database.lock().unwrap();
             let actual = GameIdentity::from_game(&db.game(&item.game_id)?);
+            if rollback && actual != *from && actual != *to {
+                scanned = from.after_scan();
+                from = &scanned;
+            }
             if actual != *from && actual != *to {
                 return Err(invalid("名称或目录已被手动修改，不能完成导入改名"));
             }
@@ -1669,6 +1696,13 @@ impl ImportStore {
             old_digest: String::new(),
             old_updated_at: game.updated_at.clone(),
             old_save_paths: game.save_paths.clone(),
+            old_auto_tags: Some(
+                game.tags
+                    .iter()
+                    .filter(|t| game.auto_tag_ids.contains(&t.id))
+                    .cloned()
+                    .collect(),
+            ),
             ready_digest: None,
             rollback_id: None,
             rollback_saves: vec![],
@@ -2025,6 +2059,7 @@ impl ImportStore {
                 &update.old,
                 &configuration(&item)?,
                 item.association_memory.as_ref(),
+                Some(&item),
             )?;
             plan.items[index].registered_id = Some(item.game_id.clone());
             self.checkpoint(plan, index, "update_cleanup")?;
@@ -2507,6 +2542,7 @@ impl ImportStore {
                 &operation,
                 &configuration(&item)?,
                 &update.old,
+                update.old_auto_tags.as_deref(),
             )?;
             plan.items[index]
                 .update

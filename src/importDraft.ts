@@ -1,9 +1,11 @@
 import { suggestedMtoolStrategy } from './scan';
 import { qspConfig, qspLaunch, suggestedPlayer } from './qsp';
 import { launchArgumentsError, supportsLaunchArguments } from './launchArguments';
-import type { Game, ImportMatch, ImportSelection, ScanCandidate } from './types';
+import { appendTag, tagKey } from './LibraryOrganization';
+import type { Game, LibraryTag, ImportMatch, ImportSelection, ScanCandidate } from './types';
 
 export type ImportDraft = ImportSelection & {
+  tagInput?: string;
   versionRequest?: symbol;
   versionError?: string;
   beforeQsp?: Pick<ImportSelection, 'executable' | 'mtool'>;
@@ -16,7 +18,7 @@ export const leaf = (path: string) =>
 export function initialSelection(c: ScanCandidate): ImportSelection {
   return {
     source: c.install_path,
-    title: c.suggested_title,
+    title: c.folder_tags?.title ?? c.suggested_title,
     target_name: leaf(c.install_path),
     version: c.suggested_version,
     engine: c.engine,
@@ -101,6 +103,12 @@ export function associate(
   return {
     ...draft,
     ...inheritedLaunch,
+    tag_changes: draft.tag_changes && {
+      ...draft.tag_changes,
+      removed: draft.tag_changes.removed.filter((name) =>
+        candidate?.folder_tags?.tags.some((label) => tagKey(label) === tagKey(name)),
+      ),
+    },
     existing_id: id,
     new_override: !id,
     remember_association: !!id,
@@ -127,8 +135,58 @@ export function importLaunch(draft: ImportSelection, installed?: Game) {
   };
 }
 
-export function prepareSelection(draft: ImportDraft, installed?: Game) {
-  const { versionRequest, versionError: _error, beforeQsp: _qsp, ...selection } = draft;
+export function importTags(draft: ImportDraft, candidate: ScanCandidate, installed?: Game) {
+  const changes = draft.tag_changes;
+  const removed = new Set(changes?.removed.map(tagKey));
+  const manual = installed?.tags.filter((tag) => !installed.auto_tag_ids?.includes(tag.id)) ?? [];
+  const chosen = new Map(
+    [...manual, ...(changes?.added ?? [])].map((tag) => [tagKey(tag.name), tag]),
+  );
+  for (const key of removed) chosen.delete(key);
+  const automatic = new Set<string>();
+  for (const name of candidate.folder_tags?.tags ?? []) {
+    const key = tagKey(name);
+    if (chosen.has(key) || removed.has(key) || installed?.ignored_folder_tags?.includes(key))
+      continue;
+    automatic.add(key);
+    chosen.set(key, { id: '', name });
+  }
+  return { tags: [...chosen.values()], automatic };
+}
+
+export function changeImportTags(draft: ImportDraft, current: LibraryTag[], next: LibraryTag[]) {
+  const changes = draft.tag_changes;
+  const added = new Map(changes?.added.map((tag) => [tagKey(tag.name), tag]));
+  const removed = new Map(changes?.removed.map((name) => [tagKey(name), name]));
+  for (const tag of current) {
+    const key = tagKey(tag.name);
+    if (next.some((t) => tagKey(t.name) === key)) continue;
+    added.delete(key);
+    removed.set(key, tag.name);
+  }
+  for (const tag of next) {
+    const key = tagKey(tag.name);
+    if (current.some((t) => tagKey(t.name) === key)) continue;
+    removed.delete(key);
+    added.set(key, tag);
+  }
+  return { added: [...added.values()], removed: [...removed.values()] };
+}
+
+export function prepareSelection(
+  draft: ImportDraft,
+  installed: Game | undefined,
+  candidate: ScanCandidate,
+  libraryTags: LibraryTag[],
+) {
+  const { versionRequest, versionError: _error, beforeQsp: _qsp, tagInput, ...selection } = draft;
+  const { tags } = importTags(draft, candidate, installed);
+  const next = tagInput?.trim() ? appendTag(tags, tagInput, libraryTags) : tags;
+  if (next.some((tag) => Array.from(tag.name).length > 40))
+    return { selection, issue: '每个标签最多 40 个字符。' };
+  if (next.length > 32)
+    return { selection, issue: '每个游戏最多关联 32 个标签，请移除多余的标签。' };
+  if (next !== tags) selection.tag_changes = changeImportTags(draft, tags, next);
   const error = launchArgumentsError(importLaunch(draft, installed).launchArguments);
   const direct = supportsLaunchArguments(draft);
   if (!direct && error) delete selection.launch_arguments;

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { GameTags } from './LibraryOrganization';
 import { api } from './api';
 import { LaunchBadge } from './gameStatus';
 import { displayVersion, launchFileKind, optional, versionInput } from './library';
@@ -54,6 +55,7 @@ export function CandidateRow({
   const qsp = registeredGame
     ? (registeredGame.external_player ?? null)
     : (choice?.external_player ?? qspConfig(candidate));
+  const title = candidate.folder_tags?.title ?? candidate.suggested_title;
   const canSelect = canSelectScanCandidate(candidate, choice);
   return (
     <div className="scan-item">
@@ -65,7 +67,13 @@ export function CandidateRow({
             checked={selected}
             onChange={(event) => onToggle(event.target.checked)}
           />
-          <strong>{candidate.suggested_title}</strong>
+          <strong title={candidate.suggested_title}>{title}</strong>
+          {candidate.folder_tags && (
+            <GameTags
+              tags={registeredGame?.tags ?? candidate.folder_tags.tags}
+              autoIds={registeredGame?.auto_tag_ids}
+            />
+          )}
         </label>
         <span className="muted">
           {candidate.registered_id ? '已入库' : statusText[candidate.status]}
@@ -102,7 +110,7 @@ export function CandidateRow({
           <label>
             版本
             <input
-              aria-label={`${candidate.suggested_title}版本`}
+              aria-label={`${title}版本`}
               disabled={disabled || !!candidate.registered_id}
               placeholder="-"
               value={versionInput(choice?.version ?? candidate.suggested_version)}

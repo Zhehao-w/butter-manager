@@ -165,6 +165,29 @@ impl Database {
         )?)
     }
 
+    pub(super) fn sync_folder_metadata(
+        tx: &Transaction<'_>,
+        game: &Game,
+        candidate: &crate::domain::ScanCandidate,
+    ) -> Result<bool> {
+        let Some(labels) = &candidate.folder_tags else {
+            return Ok(false);
+        };
+        let missing = labels.missing(game);
+        if game.tags.len() + missing.len() > 32 {
+            return Ok(false);
+        }
+        Self::add_folder_tags(tx, &game.id, &missing)?;
+        // Only rewrite folder-derived titles. Never rename a directory or a custom title.
+        let cleaned = tx.execute(
+            "UPDATE games SET display_title=CASE WHEN display_title=?2 THEN ?3 ELSE display_title END,
+            canonical_title=CASE WHEN canonical_title=?2 THEN ?3 ELSE canonical_title END
+            WHERE id=?1 AND (display_title=?2 OR canonical_title=?2)",
+            params![game.id,candidate.suggested_title,labels.title],
+        )?;
+        Ok(cleaned > 0 || !missing.is_empty())
+    }
+
     pub(super) fn add_folder_tags(
         tx: &Transaction<'_>,
         game_id: &str,
@@ -211,11 +234,22 @@ impl Database {
         changes: &crate::importer::TagChanges,
     ) -> Result<()> {
         Self::clear_auto_tags(tx, game_id)?;
+        for id in &changes.removed_ids {
+            tx.execute(
+                "DELETE FROM game_tags WHERE game_id=?1 AND tag_id=?2",
+                params![game_id, id],
+            )?;
+        }
         for name in &changes.removed {
             let (_, key) = tag_name(name)?;
-            tx.execute("DELETE FROM game_tags WHERE game_id=?1 AND tag_id IN (SELECT id FROM library_tags WHERE name_key=?2)",params![game_id,key])?;
+            if !labels.iter().any(|label| normalize_alias(label) == key) {
+                continue;
+            }
             tx.execute(
-                "INSERT OR IGNORE INTO folder_tag_state(game_id,name_key) VALUES(?1,?2)",
+                "INSERT OR IGNORE INTO folder_tag_state(game_id,name_key)
+                 SELECT ?1,?2 WHERE NOT EXISTS (
+                    SELECT 1 FROM game_tags g JOIN library_tags t ON t.id=g.tag_id
+                    WHERE g.game_id=?1 AND t.name_key=?2)",
                 params![game_id, key],
             )?;
         }
@@ -478,8 +512,15 @@ mod tests {
             .unwrap();
         db.commit_version("a", "operation", &old, &new).unwrap();
         assert_eq!(db.game("a").unwrap().play_status, PlayStatus::Completed);
-        db.rollback_version("a", "operation", &new, &old, None)
-            .unwrap();
+        db.rollback_version(
+            "a",
+            "operation",
+            &new,
+            &old,
+            None,
+            std::path::Path::new("game"),
+        )
+        .unwrap();
         let launched = db.record_launch("a").unwrap();
         assert!(launched.favorite);
         assert_eq!(launched.tags, tags);

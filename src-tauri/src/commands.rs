@@ -719,7 +719,10 @@ fn games_by_ids(state: State<'_, AppState>, ids: Vec<String>) -> CommandResult<V
 }
 
 #[tauri::command]
-async fn sync_scan_mtool(state: State<'_, AppState>, scan_id: String) -> CommandResult<Vec<Game>> {
+async fn sync_scan_metadata(
+    state: State<'_, AppState>,
+    scan_id: String,
+) -> CommandResult<Vec<Game>> {
     let db = state.db.clone();
     let tasks = state.tasks.clone();
     let activity = state.activity.clone();
@@ -730,12 +733,12 @@ async fn sync_scan_mtool(state: State<'_, AppState>, scan_id: String) -> Command
         }
         let job = tasks.get(&scan_id).map_err(|e| e.to_string())?;
         if job.kind != "scan" || job.page(0).status != "completed" {
-            return Err("仅使用完整扫描同步默认启动方式".into());
+            return Err("仅使用完整扫描同步游戏资料".into());
         }
         let changed = db
             .lock()
             .map_err(|_| "数据库锁不可用")?
-            .sync_mtool_defaults(&job.candidates())
+            .sync_scan_metadata(&job.candidates())
             .map_err(|e| e.to_string())?;
         // Defaults can change after the scan. Recheck only those records in the same task.
         for game in &changed {
@@ -1977,7 +1980,7 @@ pub fn run() {
             version_history,
             start_version_rollback,
             games_by_ids,
-            sync_scan_mtool,
+            sync_scan_metadata,
             preview_mtool_launch,
             start_library_check,
             start_duplicate_check,

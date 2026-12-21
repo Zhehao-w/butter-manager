@@ -1,7 +1,7 @@
 import { suggestedMtoolStrategy } from './scan';
 import { qspConfig, qspLaunch, suggestedPlayer } from './qsp';
 import { launchArgumentsError, supportsLaunchArguments } from './launchArguments';
-import { appendTag, tagKey } from './LibraryOrganization';
+import { appendTag, tagKey } from './tags';
 import type { Game, LibraryTag, ImportMatch, ImportSelection, ScanCandidate } from './types';
 
 export type ImportDraft = ImportSelection & {
@@ -105,6 +105,7 @@ export function associate(
     ...inheritedLaunch,
     tag_changes: draft.tag_changes && {
       ...draft.tag_changes,
+      removed_ids: [],
       removed: draft.tag_changes.removed.filter((name) =>
         candidate?.folder_tags?.tags.some((label) => tagKey(label) === tagKey(name)),
       ),
@@ -138,11 +139,14 @@ export function importLaunch(draft: ImportSelection, installed?: Game) {
 export function importTags(draft: ImportDraft, candidate: ScanCandidate, installed?: Game) {
   const changes = draft.tag_changes;
   const removed = new Set(changes?.removed.map(tagKey));
-  const manual = installed?.tags.filter((tag) => !installed.auto_tag_ids?.includes(tag.id)) ?? [];
+  const manual =
+    installed?.tags.filter(
+      (tag) => !installed.auto_tag_ids?.includes(tag.id) && !changes?.removed_ids?.includes(tag.id),
+    ) ?? [];
   const chosen = new Map(
     [...manual, ...(changes?.added ?? [])].map((tag) => [tagKey(tag.name), tag]),
   );
-  for (const key of removed) chosen.delete(key);
+
   const automatic = new Set<string>();
   for (const name of candidate.folder_tags?.tags ?? []) {
     const key = tagKey(name);
@@ -154,7 +158,15 @@ export function importTags(draft: ImportDraft, candidate: ScanCandidate, install
   return { tags: [...chosen.values()], automatic };
 }
 
-export function changeImportTags(draft: ImportDraft, current: LibraryTag[], next: LibraryTag[]) {
+export function changeImportTags(
+  draft: ImportDraft,
+  current: LibraryTag[],
+  next: LibraryTag[],
+  candidate: ScanCandidate,
+  installed?: Game,
+) {
+  const removedIds = new Set(draft.tag_changes?.removed_ids);
+  const labels = new Set(candidate.folder_tags?.tags.map(tagKey));
   const changes = draft.tag_changes;
   const added = new Map(changes?.added.map((tag) => [tagKey(tag.name), tag]));
   const removed = new Map(changes?.removed.map((name) => [tagKey(name), name]));
@@ -162,15 +174,21 @@ export function changeImportTags(draft: ImportDraft, current: LibraryTag[], next
     const key = tagKey(tag.name);
     if (next.some((t) => tagKey(t.name) === key)) continue;
     added.delete(key);
-    removed.set(key, tag.name);
+    if (labels.has(key)) removed.set(key, tag.name);
+    if (installed?.tags.some((t) => t.id === tag.id) && !installed.auto_tag_ids?.includes(tag.id))
+      removedIds.add(tag.id);
   }
   for (const tag of next) {
     const key = tagKey(tag.name);
     if (current.some((t) => tagKey(t.name) === key)) continue;
     removed.delete(key);
-    added.set(key, tag);
+    if (!removedIds.delete(tag.id)) added.set(key, tag);
   }
-  return { added: [...added.values()], removed: [...removed.values()] };
+  return {
+    removed_ids: [...removedIds],
+    added: [...added.values()],
+    removed: [...removed.values()],
+  };
 }
 
 export function prepareSelection(
@@ -186,7 +204,8 @@ export function prepareSelection(
     return { selection, issue: '每个标签最多 40 个字符。' };
   if (next.length > 32)
     return { selection, issue: '每个游戏最多关联 32 个标签，请移除多余的标签。' };
-  if (next !== tags) selection.tag_changes = changeImportTags(draft, tags, next);
+  if (next !== tags)
+    selection.tag_changes = changeImportTags(draft, tags, next, candidate, installed);
   const error = launchArgumentsError(importLaunch(draft, installed).launchArguments);
   const direct = supportsLaunchArguments(draft);
   if (!direct && error) delete selection.launch_arguments;

@@ -241,6 +241,7 @@ impl Database {
         new: &crate::importer::VersionConfig,
         old: &crate::importer::VersionConfig,
         auto_tags: Option<&[crate::domain::LibraryTag]>,
+        restored_path: &Path,
     ) -> Result<()> {
         if self.version_operation(operation)?.as_deref() == Some("rolled_back") {
             return Ok(());
@@ -251,10 +252,23 @@ impl Database {
                 "当前启动配置变化，不能按旧计划回退".into(),
             ));
         }
+        let mut legacy_tags = Vec::new();
+        if auto_tags.is_none() {
+            if let Some(labels) = restored_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .and_then(crate::folder_tags::extract)
+            {
+                let mut game = self.game(id)?;
+                game.tags.retain(|tag| !game.auto_tag_ids.contains(&tag.id));
+                legacy_tags = labels.missing(&game);
+                legacy_tags.truncate(32usize.saturating_sub(game.tags.len()));
+            }
+        }
         let tx = self.connection.transaction()?;
         Self::write_version(&tx, id, old)?;
+        Self::clear_auto_tags(&tx, id)?;
         if let Some(tags) = auto_tags {
-            Self::clear_auto_tags(&tx, id)?;
             // Never recreate deleted tags or override later manual assignments.
             for tag in tags {
                 tx.execute(
@@ -266,6 +280,8 @@ impl Database {
                 )?;
                 tx.execute("INSERT OR IGNORE INTO game_tags(game_id,tag_id) SELECT game_id,tag_id FROM folder_tag_state WHERE game_id=?1 AND tag_id=?2",params![id,tag.id])?;
             }
+        } else {
+            Self::add_folder_tags(&tx, id, &legacy_tags)?;
         }
         tx.execute(
             "UPDATE version_history SET status='rolled_back' WHERE operation=?1 AND game_id=?2",
@@ -729,7 +745,26 @@ impl Database {
         self.load_games(None)
     }
 
-    pub fn sync_mtool_defaults(&mut self, candidates: &[ScanCandidate]) -> Result<Vec<Game>> {
+    fn sync_save_paths(tx: &rusqlite::Transaction<'_>, game: &Game) -> Result<bool> {
+        if !game.save_paths.is_empty() {
+            return Ok(false);
+        }
+        let mut changed = false;
+        for path in crate::save_detection::detect_for_engine(
+            Path::new(&game.install_path),
+            &game.working_directory,
+            &game.engine,
+            game.game_executable(),
+        ) {
+            changed |= tx.execute(
+                "INSERT OR IGNORE INTO save_paths(id,game_id,path) VALUES(?1,?2,?3)",
+                params![Uuid::new_v4().to_string(), game.id, path],
+            )? > 0;
+        }
+        Ok(changed)
+    }
+
+    pub fn sync_scan_metadata(&mut self, candidates: &[ScanCandidate]) -> Result<Vec<Game>> {
         let ready: std::collections::HashMap<_, _> = candidates
             .iter()
             .filter(|c| c.status == "ready")
@@ -754,23 +789,7 @@ impl Database {
             }
             let root = Path::new(&game.install_path);
             let bakin = candidate.engine == "RPG Developer Bakin";
-            let mut changed = false;
-            if let Some(labels) = &candidate.folder_tags {
-                let missing = labels.missing(&game);
-                if game.tags.len() + missing.len() <= 32 {
-                    Self::add_folder_tags(&tx, id, &missing)?;
-                    changed = !missing.is_empty();
-                    // Only rewrite folder-derived titles. Never rename a directory or a custom title.
-                    if game.display_title == candidate.suggested_title
-                        || game.canonical_title == candidate.suggested_title
-                    {
-                        tx.execute("UPDATE games SET display_title=CASE WHEN display_title=?2 THEN ?3 ELSE display_title END,
-                        canonical_title=CASE WHEN canonical_title=?2 THEN ?3 ELSE canonical_title END WHERE id=?1",
-                        params![id,candidate.suggested_title,labels.title])?;
-                        changed = true;
-                    }
-                }
-            }
+            let mut changed = Self::sync_folder_metadata(&tx, &game, candidate)?;
             // Unknown can always be filled. Refresh known engines only for verified upgrades.
             let verified_qsp = candidate.engine == "QSP"
                 && candidate.qsp.as_ref().is_some_and(|q| {
@@ -814,20 +833,7 @@ impl Database {
                 game.working_directory = ".".into();
                 changed = true;
             }
-            if game.save_paths.is_empty() {
-                for path in crate::save_detection::detect_for_engine(
-                    root,
-                    &game.working_directory,
-                    &game.engine,
-                    game.game_executable(),
-                ) {
-                    tx.execute(
-                        "INSERT OR IGNORE INTO save_paths(id,game_id,path) VALUES(?1,?2,?3)",
-                        params![Uuid::new_v4().to_string(), id, path],
-                    )?;
-                    changed = true;
-                }
-            }
+            changed |= Self::sync_save_paths(&tx, &game)?;
             if changed {
                 tx.execute(
                     "UPDATE games SET updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1",
@@ -1249,6 +1255,24 @@ impl Database {
             edit.play_status.clone_from(&existing.play_status);
             if edit.tags.as_ref() == Some(&base.tags) {
                 edit.tags = None;
+            } else if let Some(tags) = &mut edit.tags {
+                // Only apply the user's additions and removals to the latest assignments.
+                let in_base = |id: &str| base.tags.iter().any(|t| t.id == id);
+                let mut merged: Vec<_> = existing
+                    .tags
+                    .iter()
+                    .filter(|t| !in_base(&t.id) || tags.iter().any(|e| e.id == t.id))
+                    .cloned()
+                    .collect();
+                for tag in tags.iter().filter(|t| !in_base(&t.id)) {
+                    if !merged
+                        .iter()
+                        .any(|t| normalize_alias(&t.name) == normalize_alias(&tag.name))
+                    {
+                        merged.push(tag.clone());
+                    }
+                }
+                *tags = merged;
             }
         }
         let engine = edit.engine.trim();
@@ -1645,7 +1669,8 @@ mod tests {
             .unwrap();
         assert!(db.import_memories(None).unwrap().is_empty());
         assert!(db.game("game").unwrap().aliases.is_empty());
-        db.rollback_version("game", "op", &new, &old, None).unwrap();
+        db.rollback_version("game", "op", &new, &old, None, Path::new("game"))
+            .unwrap();
         assert!(db.import_memories(None).unwrap().is_empty());
     }
 
@@ -1668,8 +1693,15 @@ mod tests {
                 None,
             )
             .unwrap();
-            db.rollback_version(id, &format!("{id}-first"), &new, &old, None)
-                .unwrap();
+            db.rollback_version(
+                id,
+                &format!("{id}-first"),
+                &new,
+                &old,
+                None,
+                Path::new("game"),
+            )
+            .unwrap();
             assert!(!db.import_memories(Some(id)).unwrap().is_empty());
             db.commit_version_with_memory(
                 id,
@@ -1724,9 +1756,9 @@ mod tests {
         assert_eq!(db.game("game").unwrap().created_at, imported_time);
         db.record_launch("game").unwrap();
         assert_eq!(db.game("game").unwrap().created_at, imported_time);
-        db.rollback_version("game", "update", &new, &old, None)
+        db.rollback_version("game", "update", &new, &old, None, Path::new("game"))
             .unwrap();
-        db.rollback_version("game", "update", &new, &old, None)
+        db.rollback_version("game", "update", &new, &old, None, Path::new("game"))
             .unwrap();
         assert_eq!(db.game("game").unwrap().created_at, imported_time);
         // A separate update refreshes again, even after a previous update was rolled back.
@@ -1914,9 +1946,9 @@ mod tests {
         db.edit_game(edit).unwrap();
         let mut incomplete = scan.clone();
         incomplete.status = "incomplete".into();
-        assert!(db.sync_mtool_defaults(&[incomplete]).unwrap().is_empty());
+        assert!(db.sync_scan_metadata(&[incomplete]).unwrap().is_empty());
         let changed = db
-            .sync_mtool_defaults(std::slice::from_ref(&scan))
+            .sync_scan_metadata(std::slice::from_ref(&scan))
             .unwrap()
             .remove(0);
         assert_eq!(changed.display_title, "手动名称");
@@ -1926,7 +1958,7 @@ mod tests {
         assert!(changed.tags.iter().any(|t| t.name == "自定义"));
         assert_eq!(db.library_tags().unwrap().len(), 4);
         assert!(db
-            .sync_mtool_defaults(std::slice::from_ref(&scan))
+            .sync_scan_metadata(std::slice::from_ref(&scan))
             .unwrap()
             .is_empty());
         assert_eq!(db.game(&id).unwrap().updated_at, changed.updated_at);
@@ -1943,7 +1975,7 @@ mod tests {
                 .collect(),
         );
         db.edit_game(full).unwrap();
-        assert!(db.sync_mtool_defaults(&[scan]).unwrap().is_empty());
+        assert!(db.sync_scan_metadata(&[scan]).unwrap().is_empty());
         assert_eq!(db.game(&id).unwrap().display_title, folder);
     }
 
@@ -1965,11 +1997,11 @@ mod tests {
         assert_eq!(candidate.save_paths, vec!["<GAME>/www/save"]);
         candidate.registered_id = Some(id.clone());
         let changed = db
-            .sync_mtool_defaults(std::slice::from_ref(&candidate))
+            .sync_scan_metadata(std::slice::from_ref(&candidate))
             .unwrap();
         assert_eq!(changed[0].save_paths, vec!["<GAME>/www/save"]);
         assert!(db
-            .sync_mtool_defaults(std::slice::from_ref(&candidate))
+            .sync_scan_metadata(std::slice::from_ref(&candidate))
             .unwrap()
             .is_empty());
         let mut stale = draft(&baseline);
@@ -1980,7 +2012,7 @@ mod tests {
         let mut edit = draft(&changed[0]);
         edit.save_paths = vec!["<GAME>/自定义存档".into()];
         db.edit_game(edit).unwrap();
-        assert!(db.sync_mtool_defaults(&[candidate]).unwrap().is_empty());
+        assert!(db.sync_scan_metadata(&[candidate]).unwrap().is_empty());
         assert_eq!(db.game(&id).unwrap().save_paths, vec!["<GAME>/自定义存档"]);
 
         let target = temp.path().join("新游戏 日本語");
@@ -2026,7 +2058,7 @@ mod tests {
         assert_ne!(scan.engine, "Ren'Py");
         scan.registered_id = Some(id.clone());
 
-        let changed = db.sync_mtool_defaults(std::slice::from_ref(&scan)).unwrap();
+        let changed = db.sync_scan_metadata(std::slice::from_ref(&scan)).unwrap();
         assert_eq!(changed.len(), 1);
         assert_eq!(changed[0].save_paths, vec!["<GAME>/Actual/game/saves"]);
         assert_eq!(changed[0].engine, "Ren'Py");
@@ -2035,7 +2067,7 @@ mod tests {
             changed[0].main_executable.as_deref(),
             Some("Actual/Novel.exe")
         );
-        assert!(db.sync_mtool_defaults(&[scan]).unwrap().is_empty());
+        assert!(db.sync_scan_metadata(&[scan]).unwrap().is_empty());
     }
 
     #[test]
@@ -2373,7 +2405,7 @@ mod tests {
         assert_eq!(candidate.install_path, db.game("old").unwrap().install_path);
         candidate.engine = "Ren'Py".into();
         candidate.registered_id = Some("old".into());
-        db.sync_mtool_defaults(std::slice::from_ref(&candidate))
+        db.sync_scan_metadata(std::slice::from_ref(&candidate))
             .unwrap();
         assert_eq!(db.game("old").unwrap().engine, "QSP");
         assert_eq!(db.game("old").unwrap().current_version, "Unknown");
@@ -2387,12 +2419,12 @@ mod tests {
         edit.display_title = "Renamed".into();
         db.edit_game(edit.clone()).unwrap();
         assert!(db
-            .sync_mtool_defaults(std::slice::from_ref(&candidate))
+            .sync_scan_metadata(std::slice::from_ref(&candidate))
             .unwrap()
             .is_empty());
         edit.engine = "Unknown".into();
         db.edit_game(edit.clone()).unwrap();
-        db.sync_mtool_defaults(std::slice::from_ref(&candidate))
+        db.sync_scan_metadata(std::slice::from_ref(&candidate))
             .unwrap();
         assert_eq!(db.game("old").unwrap().engine, "Ren'Py");
         edit.engine = "bad\nengine".into();
@@ -2709,9 +2741,9 @@ mod tests {
                 .unwrap();
             scan.engine = engine.into();
             scan.status = "incomplete".into();
-            assert!(db.sync_mtool_defaults(&[scan.clone()]).unwrap().is_empty());
+            assert!(db.sync_scan_metadata(&[scan.clone()]).unwrap().is_empty());
             scan.status = "ready".into();
-            let changed = db.sync_mtool_defaults(&[scan.clone()]).unwrap();
+            let changed = db.sync_scan_metadata(&[scan.clone()]).unwrap();
             assert_eq!(changed.len(), 1);
             assert_eq!(changed[0].engine, engine);
         }
@@ -2719,7 +2751,7 @@ mod tests {
         edit.engine = "Unreal Engine".into();
         db.edit_game(edit).unwrap();
         scan.engine = "Unity".into();
-        assert!(db.sync_mtool_defaults(&[scan]).unwrap().is_empty());
+        assert!(db.sync_scan_metadata(&[scan]).unwrap().is_empty());
         drop(db);
         assert_eq!(
             Database::open(&path).unwrap().game(&id).unwrap().engine,
@@ -2780,11 +2812,11 @@ mod tests {
             let mut conflict = scan.clone();
             conflict.engine = "Unknown".into();
             assert!(db
-                .sync_mtool_defaults(&[wrong_path, incomplete, conflict])
+                .sync_scan_metadata(&[wrong_path, incomplete, conflict])
                 .unwrap()
                 .is_empty());
             assert_eq!(db.version_config(&id).unwrap(), before);
-            let changed = db.sync_mtool_defaults(std::slice::from_ref(&scan)).unwrap();
+            let changed = db.sync_scan_metadata(std::slice::from_ref(&scan)).unwrap();
             assert_eq!(changed.len(), 1);
             assert_eq!(changed[0].engine, "RPG Developer Bakin");
             assert!(changed[0].should_review_launch(db.manual_launch(&id).unwrap()));
@@ -2799,7 +2831,7 @@ mod tests {
             assert_eq!(db.version_config(&id).unwrap(), expected);
             assert_eq!(db.launch_history(&id).unwrap().len(), 1);
             assert!(db
-                .sync_mtool_defaults(std::slice::from_ref(&scan))
+                .sync_scan_metadata(std::slice::from_ref(&scan))
                 .unwrap()
                 .is_empty());
             let mut edit = draft(&db.game(&id).unwrap());
@@ -2808,7 +2840,7 @@ mod tests {
             edit.working_directory = "data".into();
             db.edit_game(edit).unwrap();
             let manual = db.version_config(&id).unwrap();
-            assert!(db.sync_mtool_defaults(&[scan]).unwrap().is_empty());
+            assert!(db.sync_scan_metadata(&[scan]).unwrap().is_empty());
             assert_eq!(db.version_config(&id).unwrap(), manual);
             assert_eq!(
                 std::fs::read(root.join("みゆつれ.exe")).unwrap(),
@@ -2844,7 +2876,7 @@ mod tests {
             scan.registered_id = Some(id.clone());
             assert_eq!(scan.engine, "RPG Developer Bakin");
             assert_eq!(scan.mtool_detected, marker);
-            let saved = db.sync_mtool_defaults(&[scan.clone()]).unwrap();
+            let saved = db.sync_scan_metadata(&[scan.clone()]).unwrap();
             assert_eq!(saved.len(), 1);
             let mut stale = draft(&baseline);
             stale.display_title = "Renamed".into();
@@ -2866,7 +2898,7 @@ mod tests {
                     MToolStrategy::Inject
                 }
             );
-            assert!(db.sync_mtool_defaults(&[scan.clone()]).unwrap().is_empty());
+            assert!(db.sync_scan_metadata(&[scan.clone()]).unwrap().is_empty());
             drop(db);
             let mut reopened = Database::open(&temp.path().join("fixture.db")).unwrap();
             assert_eq!(
@@ -2880,7 +2912,7 @@ mod tests {
                 edit.mtool_strategy = Some(MToolStrategy::Inject);
                 reopened.edit_game(edit).unwrap();
                 let before = reopened.version_config(&id).unwrap();
-                assert!(reopened.sync_mtool_defaults(&[scan]).unwrap().is_empty());
+                assert!(reopened.sync_scan_metadata(&[scan]).unwrap().is_empty());
                 assert_eq!(reopened.version_config(&id).unwrap(), before);
             }
             assert_eq!(std::fs::read(root.join("Game.exe")).unwrap(), b"synthetic");
@@ -2901,12 +2933,12 @@ mod tests {
         std::fs::write(root.join("start with tool.bat"), b"fixture").unwrap();
         let mut scan = crate::scanner::analyze_quick_controlled(&root, &|| false, &|_| {}).unwrap();
         scan.registered_id = Some(id.clone());
-        let saved = db.sync_mtool_defaults(&[scan.clone()]).unwrap().remove(0);
+        let saved = db.sync_scan_metadata(&[scan.clone()]).unwrap().remove(0);
         assert_eq!(saved.engine, "QSP");
         assert_eq!(saved.launch_type, original.launch_type);
         assert_eq!(saved.main_executable, original.main_executable);
         assert!(saved.external_player.is_none());
-        assert!(db.sync_mtool_defaults(&[scan.clone()]).unwrap().is_empty());
+        assert!(db.sync_scan_metadata(&[scan.clone()]).unwrap().is_empty());
         std::fs::create_dir_all(root.join("www/js")).unwrap();
         std::fs::write(root.join("www/js/rpg_core.js"), b"fixture").unwrap();
         let mut conflicting =
@@ -2914,16 +2946,16 @@ mod tests {
         assert_eq!(conflicting.engine, "Unknown");
         conflicting.registered_id = Some(id.clone());
         assert!(db
-            .sync_mtool_defaults(&[conflicting.clone()])
+            .sync_scan_metadata(&[conflicting.clone()])
             .unwrap()
             .is_empty());
         assert_eq!(db.game(&id).unwrap().engine, "QSP");
         let mut edit = draft(&saved);
         edit.engine = "Custom Engine".into();
         db.edit_game(edit).unwrap();
-        assert!(db.sync_mtool_defaults(&[scan]).unwrap().is_empty());
+        assert!(db.sync_scan_metadata(&[scan]).unwrap().is_empty());
         assert!(db
-            .sync_mtool_defaults(&[conflicting.clone()])
+            .sync_scan_metadata(&[conflicting.clone()])
             .unwrap()
             .is_empty());
         assert_eq!(db.game(&id).unwrap().engine, "Custom Engine");
@@ -2957,7 +2989,7 @@ mod tests {
         let mut scan =
             crate::scanner::analyze_quick_controlled(&game_dir, &|| false, &|_| {}).unwrap();
         scan.registered_id = Some(id.clone());
-        let changed = db.sync_mtool_defaults(&[scan.clone()]).unwrap();
+        let changed = db.sync_scan_metadata(&[scan.clone()]).unwrap();
         assert_eq!(changed.len(), 1);
         let saved = &changed[0];
         assert_eq!(saved.launch_type, "MTOOL");
@@ -2969,15 +3001,15 @@ mod tests {
         assert_eq!(saved.current_version, original.current_version);
         assert_eq!(saved.created_at, original.created_at);
         assert_eq!(db.launch_history(&id).unwrap().len(), 1);
-        assert!(db.sync_mtool_defaults(&[scan.clone()]).unwrap().is_empty());
+        assert!(db.sync_scan_metadata(&[scan.clone()]).unwrap().is_empty());
         let mut edit = draft(saved);
         edit.launch_type = "DIRECT".into();
         edit.mtool_target_exe = None;
         db.edit_game(edit).unwrap();
-        assert!(db.sync_mtool_defaults(&[scan.clone()]).unwrap().is_empty());
+        assert!(db.sync_scan_metadata(&[scan.clone()]).unwrap().is_empty());
         drop(db);
         let mut db = Database::open(&temp.path().join("db.sqlite")).unwrap();
-        assert!(db.sync_mtool_defaults(&[scan]).unwrap().is_empty());
+        assert!(db.sync_scan_metadata(&[scan]).unwrap().is_empty());
         assert_eq!(db.game(&id).unwrap().launch_type, "DIRECT");
 
         let second = temp.path().join("second");
@@ -3128,5 +3160,32 @@ mod tests {
                 .scan_workers,
             2
         );
+    }
+
+    #[test]
+    fn detail_tag_delta_preserves_concurrent_scan() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Game [全CG]");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("game.exe"), b"test").unwrap();
+        let mut db = Database::open(&tmp.path().join("isolated.db")).unwrap();
+        let mut scan = crate::scanner::analyze_directory(&root).unwrap();
+        let mut initial = scan.clone();
+        initial.folder_tags = None;
+        let id = db.register(&[initial]).unwrap().remove(0);
+        let base = db.game(&id).unwrap();
+        let mut edit: GameEdit =
+            serde_json::from_value(serde_json::to_value(&base).unwrap()).unwrap();
+        edit.tags = Some(vec![crate::domain::LibraryTag {
+            id: "".into(),
+            name: "个人".into(),
+        }]);
+        scan.registered_id = Some(id.clone());
+        db.sync_scan_metadata(std::slice::from_ref(&scan)).unwrap();
+        let result = db.save_detail(edit, Some(base)).unwrap();
+        db.sync_scan_metadata(&[scan]).unwrap();
+        assert_eq!(result.tags.len(), 2);
+        assert!(result.ignored_folder_tags.is_empty());
+        assert_eq!(db.game(&id).unwrap().auto_tag_ids.len(), 1);
     }
 }

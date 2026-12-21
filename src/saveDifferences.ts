@@ -4,10 +4,18 @@ import type { SaveDocument, SaveField } from './saveEditorTypes';
 function indexFields(doc: SaveDocument) {
   const fields = new Map<string, SaveField | null>();
   const excluded = new Set<string>();
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const { path } of doc.fields) {
+    if (seen.has(path)) duplicates.add(path);
+    seen.add(path);
+  }
+  const parents = new Map<string, string>();
   for (const field of doc.fields) {
     const { path, kind, value, type_name: type } = field;
     // A set has no stable positions. Godot also uses ordinal placeholders for complex keys.
     if (
+      duplicates.has(path) ||
       type === 'set' ||
       type === 'frozenset' ||
       (field.parent_id && excluded.has(field.parent_id)) ||
@@ -16,15 +24,17 @@ function indexFields(doc: SaveDocument) {
       excluded.add(field.id);
       continue;
     }
+    // Compare container ancestry and typed keys, never traversal ordinals.
+    const parent = field.parent_id ? parents.get(field.parent_id) : '';
+    const keyType = field.key_type ?? field.id.match(/\/([di])\d+$/)?.[1] ?? '';
+    const structure = parent + JSON.stringify([keyType, kind === 'container' ? type : null]);
+    if (kind === 'container') parents.set(field.id, structure);
     if (!path) continue;
-    if (fields.has(path) || kind === 'container' || kind === 'readonly' || kind === 'string_set') {
-      fields.set(path, null);
-      continue;
-    }
+    if (kind === 'container' || kind === 'readonly' || kind === 'string_set') continue;
     const safe =
       typeof value !== 'number' ||
       (Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER);
-    fields.set(path, safe ? field : null);
+    fields.set(JSON.stringify([path, structure]), safe ? field : null);
   }
   return fields;
 }

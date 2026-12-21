@@ -9,6 +9,7 @@ export type SaveField = {
   editable: boolean;
   reason: string | null;
   description: string | null;
+  key_type?: string;
   type_name?: string;
   parent_id?: string;
   child_count?: number;

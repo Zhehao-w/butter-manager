@@ -105,7 +105,7 @@ describe('library organization', () => {
     const tagged = { ...game, tags: [{ id: 'tag', name: '汉化' }] };
     let finishSync!: (games: Game[]) => void;
     vi.mocked(api.games).mockResolvedValue([tagged]);
-    vi.mocked(api.syncScanMtool).mockImplementation(
+    vi.mocked(api.syncScanMetadata).mockImplementation(
       () =>
         new Promise((resolve) => {
           finishSync = resolve;
@@ -118,7 +118,7 @@ describe('library organization', () => {
     render(<App />);
     await waitForEnabledButton('扫描目录');
     fireEvent.click(screen.getByRole('button', { name: '扫描目录' }));
-    await waitFor(() => expect(api.syncScanMtool).toHaveBeenCalledOnce());
+    await waitFor(() => expect(api.syncScanMetadata).toHaveBeenCalledOnce());
     goLibrary();
     await waitForEnabledButton(`收藏 ${game.display_title}`);
     fireEvent.click(screen.getByRole('button', { name: `收藏 ${game.display_title}` }));
@@ -698,7 +698,7 @@ beforeEach(() => {
   vi.mocked(api.importRecoveryIssues).mockResolvedValue([]);
   vi.mocked(api.startLibraryCheck).mockResolvedValue('');
   vi.mocked(api.duplicateReviews).mockResolvedValue([]);
-  vi.mocked(api.syncScanMtool).mockResolvedValue([]);
+  vi.mocked(api.syncScanMetadata).mockResolvedValue([]);
   vi.mocked(api.launchHistory).mockResolvedValue([]);
   vi.mocked(api.settings).mockResolvedValue(config);
   vi.mocked(api.games).mockResolvedValue([game]);
@@ -1481,7 +1481,7 @@ describe('iteration interactions', () => {
       change_count: 0,
     };
     vi.mocked(api.job).mockImplementation(async () => scanPage);
-    vi.mocked(api.syncScanMtool).mockResolvedValue([{ ...game, save_paths: ['<GAME>/save'] }]);
+    vi.mocked(api.syncScanMetadata).mockResolvedValue([{ ...game, save_paths: ['<GAME>/save'] }]);
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: '扫描目录' }));
     await screen.findByRole('status', { name: '扫描目录进度' });
@@ -3775,7 +3775,7 @@ describe('iteration interactions', () => {
       launch_type: 'MTOOL' as const,
       mtool_target_exe: game.main_executable,
     };
-    vi.mocked(api.syncScanMtool).mockResolvedValue([changed]);
+    vi.mocked(api.syncScanMetadata).mockResolvedValue([changed]);
     const completed: JobPage = {
       ...job,
       changes: [{ ...candidate, registered_id: game.id, mtool_detected: true }],
@@ -3806,7 +3806,7 @@ describe('iteration interactions', () => {
     fireEvent.click(screen.getByRole('button', { name: '扫描目录' }));
     openScan();
     await screen.findByText('公共 MTool');
-    expect(api.syncScanMtool).toHaveBeenCalledWith('scan');
+    expect(api.syncScanMetadata).toHaveBeenCalledWith('scan');
     goLibrary();
     expect(within(screen.getByRole('table')).getByText('MTool')).toBeTruthy();
     expect(within(screen.getByRole('table')).getByText('全CG')).toBeTruthy();
@@ -3880,7 +3880,7 @@ describe('iteration interactions', () => {
     const automaticChecks = vi.mocked(api.startLibraryCheck).mock.calls.length;
     fireEvent.click(screen.getByRole('button', { name: '扫描目录' }));
     await screen.findByText('启动文件缺失');
-    await waitFor(() => expect(api.syncScanMtool).toHaveBeenCalledWith('scan'));
+    await waitFor(() => expect(api.syncScanMetadata).toHaveBeenCalledWith('scan'));
     expect(api.startLibraryCheck).toHaveBeenCalledTimes(automaticChecks);
     expect(screen.getByText('完成 · 1 个目录，1 项需处理')).toBeTruthy();
     expect(api.removeGame).not.toHaveBeenCalled();
@@ -4158,7 +4158,7 @@ describe('iteration interactions', () => {
 describe('scan synchronization races', () => {
   async function pendingScan() {
     let finish!: (games: Game[]) => void;
-    vi.mocked(api.syncScanMtool).mockImplementation(
+    vi.mocked(api.syncScanMetadata).mockImplementation(
       () =>
         new Promise((resolve) => {
           finish = resolve;
@@ -4167,7 +4167,7 @@ describe('scan synchronization races', () => {
     render(<App />);
     await waitForEnabledButton('扫描目录');
     fireEvent.click(screen.getByRole('button', { name: '扫描目录' }));
-    await waitFor(() => expect(api.syncScanMtool).toHaveBeenCalledOnce());
+    await waitFor(() => expect(api.syncScanMetadata).toHaveBeenCalledOnce());
     goLibrary();
     fireEvent.click(screen.getByRole('button', { name: game.display_title }));
     return {

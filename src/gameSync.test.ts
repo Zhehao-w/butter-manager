@@ -76,3 +76,18 @@ it('merges an imported EXE without restoring removed games or overwriting a late
     ),
   ).toEqual([{ ...current, main_executable: 'new.exe' }, added]);
 });
+
+it('keeps concurrent scan additions and renames without reviving removed tags', () => {
+  const a = { id: 'a', name: '剧情' },
+    b = { id: 'b', name: '手动' },
+    c = { id: 'c', name: '全CG' },
+    fresh = { id: '', name: '新标签' };
+  const before = makeGame({ tags: [a, b] });
+  const renamed = { ...b, name: '已更名' };
+  const incoming = makeGame({ tags: [a, renamed, c], auto_tag_ids: ['c'] });
+  expect(mergeDetailDraft({ ...before, tags: [b, fresh] }, before, incoming).tags).toEqual([
+    renamed,
+    c,
+    fresh,
+  ]);
+});

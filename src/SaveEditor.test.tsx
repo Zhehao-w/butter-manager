@@ -910,3 +910,23 @@ describe('read-only slot comparison', () => {
     await screen.findByText('共有简单字段的值相同。');
   });
 });
+it('ignores identical paths under different containers', () => {
+  const a = renpyDoc(),
+    b = renpyDoc('two');
+  a.fields = [
+    { ...field('a', null, 'container'), path: 'store.inventory', type_name: 'list' },
+    { ...field('a/i0', 5, 'number'), parent_id: 'a', path: 'store.inventory[0]' },
+  ];
+  b.fields = [
+    { ...field('b', null, 'container'), path: 'store.inventory', type_name: 'dict' },
+    { ...field('b/d0', 8, 'number'), parent_id: 'b', path: 'store.inventory[0]' },
+  ];
+  expect(compareSaves(a, b).matched).toBe(0);
+});
+it('distinguishes typed Godot keys from the same display string', () => {
+  const a = doc(),
+    b = doc('two');
+  a.fields = [{ ...field('/[int 1]', 1, 'number'), key_type: 'int' }];
+  b.fields = [{ ...field('/[int 1]', 2, 'number'), key_type: 'String' }];
+  expect(compareSaves(a, b).matched).toBe(0);
+});

@@ -27,7 +27,7 @@ export function resetApiMock(mocked: Api) {
     mocks.duplicateResults,
     mocks.duplicateGameReferences,
     mocks.duplicateReviews,
-    mocks.syncScanMtool,
+    mocks.syncScanMetadata,
   ])
     fn.mockResolvedValue([]);
   for (const fn of [

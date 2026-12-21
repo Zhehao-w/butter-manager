@@ -7,7 +7,8 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { GameTags, TagEditor, tagKey } from './LibraryOrganization';
+import { tagKey } from './tags';
+import { GameTags, TagEditor } from './LibraryOrganization';
 import { api } from './api';
 import {
   importLaunch,
@@ -37,7 +38,12 @@ const importStatusLabels = {
   pending: '待确认关联',
 };
 
-type ImportSettingSectionProps = { title: string; attention?: boolean; children: ReactNode };
+type ImportSettingSectionProps = {
+  title: string;
+  attention?: boolean;
+  editor?: () => ReactNode;
+  children: ReactNode;
+};
 function ImportSettingSection({ children }: ImportSettingSectionProps) {
   return <>{children}</>;
 }
@@ -159,6 +165,7 @@ function ImportSettings({
             className="import-settings-panel"
           >
             {section.props.children}
+            {open && section.props.title === selected && section.props.editor?.()}
           </div>
         ))}
       </div>
@@ -198,10 +205,6 @@ export function ImportCandidateCard({
 }) {
   const source = candidate.install_path;
   const { tags, automatic } = importTags(choice, candidate, existing);
-  const options = [...libraryTags];
-  for (const name of candidate.folder_tags?.tags ?? []) {
-    if (!options.some((tag) => tagKey(tag.name) === tagKey(name))) options.push({ id: '', name });
-  }
   const associationIssue = needsAssociation(choice, sourceReplaced, recommendations);
   const hint = existing ? updateHint(choice.version, existing.current_version) : '';
   const sameVersion = hint === '同版本';
@@ -347,6 +350,26 @@ export function ImportCandidateCard({
       <ImportSettings attention={!!issues.length} preview={summary}>
         <ImportSettingSection
           title="基本信息"
+          editor={() => {
+            const options = [...libraryTags];
+            for (const name of candidate.folder_tags?.tags ?? []) {
+              if (!options.some((tag) => tagKey(tag.name) === tagKey(name)))
+                options.push({ id: '', name });
+            }
+            return (
+              <TagEditor
+                tags={tags}
+                available={options}
+                disabled={disabled}
+                automatic={automatic}
+                value={choice.tagInput ?? ''}
+                onInput={(tagInput) => update({ tagInput })}
+                onChange={(next) =>
+                  update({ tag_changes: changeImportTags(choice, tags, next, candidate, existing) })
+                }
+              />
+            );
+          }}
           attention={!choice.title.trim() || !choice.target_name.trim() || tags.length > 32}
         >
           <div className="form-grid import-edit-grid">
@@ -402,15 +425,6 @@ export function ImportCandidateCard({
               />
             </label>
           </div>
-          <TagEditor
-            tags={tags}
-            available={options}
-            disabled={disabled}
-            automatic={automatic}
-            value={choice.tagInput ?? ''}
-            onInput={(tagInput) => update({ tagInput })}
-            onChange={(next) => update({ tag_changes: changeImportTags(choice, tags, next) })}
-          />
           <div className="import-row-meta">
             <span className="muted">
               修改时间：

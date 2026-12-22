@@ -52,7 +52,6 @@ import type {
   ImportRecoveryIssue,
 } from './types';
 import { PathBadge, RelocationEditor } from './maintenance';
-import { ImportPage } from './ImportPage';
 import { LibraryDuplicates } from './LibraryDuplicates';
 import { CandidateRow } from './CandidateRow';
 import { WindowTitleBar } from './WindowTitleBar';
@@ -187,6 +186,10 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('library');
   const [importOpen, setImportOpen] = useState(false);
+  // Load on first visit and keep the page mounted for drafts and background jobs.
+  const [ImportPage, setImportPage] = useState<typeof import('./ImportPage').ImportPage | null>(
+    null,
+  );
   const [importBusy, setImportBusy] = useState(false);
   const [duplicateBusy, setDuplicateBusy] = useState(false);
   const [importRecoveryIssues, setImportRecoveryIssues] = useState<ImportRecoveryIssue[]>([]);
@@ -327,6 +330,23 @@ export default function App() {
   const autoSelected = useRef(new Set<string>());
   const [starting, setStarting] = useState(false);
   const { notice, setToast, setSaved, setError, dismiss } = useNotifications();
+  useEffect(() => {
+    if (!importOpen || ImportPage) return;
+    let cancelled = false;
+    void import('./ImportPage').then(
+      (module) => {
+        if (!cancelled) setImportPage(() => module.ImportPage);
+      },
+      () => {
+        if (cancelled) return;
+        setImportOpen(false);
+        setError('导入页面加载失败，请重新打开导入。');
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [importOpen, ImportPage, setError]);
   const desktop = isTauri();
 
   function mergeChanges(changes: ScanCandidate[]) {
@@ -1837,7 +1857,12 @@ export default function App() {
               </div>
             </section>
           )}
-          {settings && (
+          {importOpen && !settingsOpen && !ImportPage && (
+            <p role="status" className="muted">
+              正在加载导入页面…
+            </p>
+          )}
+          {settings && ImportPage && (
             <ImportPage
               libraryTags={libraryTags}
               recoveryIssues={importRecoveryIssues}

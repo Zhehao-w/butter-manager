@@ -402,6 +402,8 @@ button.save-editor-entry:active:not(:disabled) {
   font-variant-numeric: tabular-nums;
 }
 .save-diff-heading {
+  overflow: hidden;
+  scrollbar-gutter: stable;
   border-inline: 1px solid transparent;
   font-size: 12px;
   font-weight: 600;
@@ -431,6 +433,10 @@ button.save-editor-entry:active:not(:disabled) {
 .save-editor-field.is-located {
   background: #e4f2ff;
   box-shadow: inset 3px 0 #3288ef;
+}
+.save-diff .save-locate,
+.save-diff-heading > :last-child {
+  justify-self: center;
 }
 .save-diff .save-locate {
   width: 30px;

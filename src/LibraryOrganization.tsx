@@ -637,7 +637,7 @@ export function BatchTags({
             change = changes.get(id);
           const mixed = change === undefined && count > 0 && count < games.length;
           return (
-            <label key={id} data-changed={change !== undefined}>
+            <label key={id} title={tag.name} data-changed={change !== undefined}>
               <input
                 type="checkbox"
                 aria-label={tag.name}

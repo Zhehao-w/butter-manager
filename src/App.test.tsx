@@ -2116,7 +2116,7 @@ describe('iteration interactions', () => {
         name: /导入/,
       }),
     );
-    expect(screen.getByRole('region', { name: '批量导入游戏' })).toBeTruthy();
+    const importPage = await screen.findByRole('region', { name: '批量导入游戏' });
     expect(screen.getByRole('button', { name: '添加文件夹' })).toBeTruthy();
     expect(api.startScan).not.toHaveBeenCalled();
     expect(api.register).not.toHaveBeenCalled();
@@ -2125,6 +2125,12 @@ describe('iteration interactions', () => {
       (screen.getByRole('textbox', { name: '搜索游戏或别名' }) as HTMLInputElement).value,
     ).toBe(game.display_title);
     expect(screen.getByRole('button', { name: game.display_title })).toBeTruthy();
+    fireEvent.click(
+      within(screen.getByRole('navigation', { name: '主导航' })).getByRole('button', {
+        name: /导入/,
+      }),
+    );
+    expect(await screen.findByRole('region', { name: '批量导入游戏' })).toBe(importPage);
   });
   it('opens MTool settings directly and preserves edits across setting categories before saving', async () => {
     vi.mocked(api.saveSettings).mockImplementation(async (settings) => settings);

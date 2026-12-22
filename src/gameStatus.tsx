@@ -585,7 +585,7 @@ function TagFilters({
                 aria-pressed={excluded}
                 onClick={() => pick(tag.id, true)}
               >
-                {excluded ? '已排除' : '−'}
+                {excluded ? '已排除' : '排除'}
               </button>
             </div>
           );
@@ -597,7 +597,9 @@ function TagFilters({
         )}
       </div>
       {tags.length > 0 && (
-        <small className="muted">勾选包含的标签，点 − 排除。数字为全库关联数量。</small>
+        <small className="muted">
+          勾选要包含的标签，点击「排除」隐藏带有该标签的游戏。数字为全库关联数量。
+        </small>
       )}
     </fieldset>
   );

@@ -311,8 +311,8 @@
   }
 }
 .filter-options-tags {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(175px, 100%), 1fr));
   gap: 8px;
 }
 
@@ -334,6 +334,10 @@
   min-width: 138px;
 }
 .tag-filter-tools .search input {
+  height: 36px;
+}
+.tag-filter-tools > button {
+  min-height: 36px;
   height: 36px;
 }
 .tag-filter-tools button {
@@ -375,14 +379,22 @@
   margin: 0;
   accent-color: var(--accent);
 }
+.tag-filter-pair label {
+  flex: 1;
+}
+.tag-filter-pair .muted {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
 .tag-filter-pair button {
+  flex: 0 0 48px;
+  font-size: 12px;
   border: 0;
   border-left: 1px solid #dee8f6;
   background: transparent;
   color: #667891;
   min-height: 26px;
-  min-width: 28px;
-  padding: 3px 7px;
+  padding: 3px 4px;
   border-radius: 0 8px 8px 0;
   box-shadow: none;
 }
@@ -390,7 +402,6 @@
 .tag-filter-pair button[aria-pressed='true'] {
   color: #a33556;
   background: #ffe6ed;
-  font-size: 12px;
 }
 .filter-group-tags small {
   display: block;
@@ -402,14 +413,15 @@
   gap: 7px;
 }
 .batch-tag-list .muted {
+  flex: none;
   margin-left: auto;
   white-space: nowrap;
 }
 .batch-tag-list .game-tag,
 .tag-filter-pair .game-tag {
-  max-width: none;
-  overflow-wrap: anywhere;
-  white-space: normal;
+  max-width: 100%;
+  display: block;
+  white-space: nowrap;
 }
 .batch-tags .filter-actions {
   font-size: 12px;
@@ -571,7 +583,4 @@
   .library-batch-buttons .icon {
     display: none;
   }
-}
-.batch-tag-list .muted {
-  flex: none;
 }

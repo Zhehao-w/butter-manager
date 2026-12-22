@@ -930,3 +930,53 @@ it('distinguishes typed Godot keys from the same display string', () => {
   b.fields = [{ ...field('/[int 1]', 2, 'number'), key_type: 'String' }];
   expect(compareSaves(a, b).matched).toBe(0);
 });
+
+it('locates the current slot after reversal, expands ancestors and preserves another draft', async () => {
+  const left = doc(),
+    right = doc('two');
+  for (const d of [left, right]) {
+    d.fields.push(field('背包', null, 'container', 'switches'), {
+      ...field('物品', d === left ? 3 : 5, 'number', 'switches'),
+      id: d === left ? 'local' : 'remote',
+      parent_id: '背包',
+    });
+  }
+  vi.mocked(api.readEditableSave).mockResolvedValueOnce(left).mockResolvedValueOnce(right);
+  render(<SaveEditor game={game} onClose={vi.fn()} />);
+  fireEvent.change(await screen.findByLabelText('金钱'), { target: { value: '42' } });
+  const click = async (name: string) =>
+    fireEvent.click(await screen.findByRole('button', { name }));
+  await click('只看已修改');
+  await click('对比存档');
+  await click('交换对比方向');
+  await click('定位 物品');
+  expect(screen.getByLabelText('物品')).toHaveProperty('value', '3');
+  expect(screen.getByLabelText('物品').closest('.is-located')).toBeTruthy();
+  expect(screen.getByRole('button', { name: '收起 背包' })).toBeTruthy();
+  await click('只看已修改');
+  expect(screen.getByLabelText('金钱')).toHaveProperty('value', '42');
+  expect(api.applySaveEdits).not.toHaveBeenCalled();
+});
+
+it('edits filtered comparison results across categories in the original slot only', async () => {
+  const other = doc('two');
+  other.fields[0].value = 17;
+  other.fields[2].value = true;
+  vi.mocked(api.readEditableSave).mockResolvedValueOnce(doc()).mockResolvedValueOnce(other);
+  render(<SaveEditor game={game} onClose={vi.fn()} />);
+  await screen.findByLabelText('金钱');
+  fireEvent.click(screen.getByRole('button', { name: '对比存档' }));
+  await screen.findByText('+12');
+  fireEvent.click(screen.getByRole('button', { name: '仅看对比结果' }));
+  expect(screen.queryByLabelText('姓名')).toBeNull();
+  expect(screen.getByLabelText('旗标')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('金钱'), { target: { value: '23' } });
+  fireEvent.click(screen.getByRole('button', { name: '对比结果 (2)' }));
+  expect(screen.getByLabelText('姓名')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '保存修改 (1)' }));
+  await waitFor(() =>
+    expect(api.applySaveEdits).toHaveBeenCalledWith('game', 'one', 'revision-1', [
+      { id: '金钱', value: 23 },
+    ]),
+  );
+});

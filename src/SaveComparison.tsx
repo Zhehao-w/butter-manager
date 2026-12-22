@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { SaveFieldList } from './SaveFieldList';
 import { compareSaves, displayValue, valueText } from './saveDifferences';
 import type { SaveDocument, SaveSlot } from './saveEditorTypes';
-import { Modal, SearchField } from './ui';
+import { Icon, Modal, SearchField } from './ui';
 
 const modes = ['全部变化', '增加', '减少', '变化量', '指定值'] as const;
 type Mode = (typeof modes)[number];
@@ -11,11 +11,15 @@ export function SaveComparison({
   current,
   slots,
   readSlot,
+  onLocate,
+  onResults,
   onClose,
 }: {
   current: SaveDocument;
   slots: SaveSlot[];
   readSlot: (id: string) => Promise<SaveDocument>;
+  onLocate: (id: string) => void;
+  onResults: (ids: string[]) => void;
   onClose: () => void;
 }) {
   const [targetId, setTargetId] = useState(slots[0].id);
@@ -47,14 +51,24 @@ export function SaveComparison({
       stale = true;
     };
   }, [targetId, current, readSlot]);
+  const comparison = useMemo(
+    () => (target && target.slot.id === targetId ? compareSaves(current, target) : null),
+    [target, targetId, current],
+  );
+  // Swapping the columns only changes direction, not path matching or decimal precision.
   const result = useMemo(
     () =>
-      target && target.slot.id === targetId
-        ? reverse
-          ? compareSaves(target, current)
-          : compareSaves(current, target)
-        : null,
-    [target, targetId, current, reverse],
+      !reverse || !comparison
+        ? comparison
+        : {
+            matched: comparison.matched,
+            changes: comparison.changes.map(({ before, after, delta }) => ({
+              before: after,
+              after: before,
+              delta: delta === undefined ? undefined : -delta,
+            })),
+          },
+    [comparison, reverse],
   );
   const invalid = mode === '变化量' && !!amount.trim() && !Number.isFinite(Number(amount));
   const rows = useMemo(() => {
@@ -84,6 +98,8 @@ export function SaveComparison({
     );
   }, [result, search, mode, amount, from, to, candidates]);
 
+  // Reversing columns never changes the slot being edited.
+  const currentId = ({ before, after }: (typeof rows)[number]) => (reverse ? after : before).id;
   const fixed = (
     <span className="save-diff-current" title={current.slot.name}>
       {current.slot.name}
@@ -123,6 +139,13 @@ export function SaveComparison({
             onClick={() => setCandidates(new Set(rows.map((item) => item.before.path)))}
           >
             限定当前结果
+          </button>
+          <button
+            disabled={!rows.length}
+            title="在当前存档中只看筛选出的字段"
+            onClick={() => onResults(rows.map(currentId))}
+          >
+            仅看对比结果
           </button>
           <button onClick={onClose} className="primary">
             返回编辑器
@@ -190,6 +213,7 @@ export function SaveComparison({
             <span>原值</span>
             <span>目标值</span>
             <span>变化量</span>
+            <span>定位</span>
           </div>
           <SaveFieldList
             fields={rows}
@@ -226,6 +250,14 @@ export function SaveComparison({
                     {delta}
                   </strong>
                 )}
+                <button
+                  className="save-locate"
+                  title={'在 ' + current.slot.name + ' 中定位 ' + before.path}
+                  aria-label={'定位 ' + before.name}
+                  onClick={() => onLocate(currentId({ before, after }))}
+                >
+                  <Icon name="next" size={15} />
+                </button>
               </div>
             )}
           >

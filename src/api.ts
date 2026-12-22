@@ -115,6 +115,8 @@ export const api = {
   libraryTags: () => invoke<LibraryTag[]>('library_tags'),
   setFavorite: (id: string, favorite: boolean) =>
     invoke<Game>('set_game_favorite', { id, favorite }),
+  editGameTags: (ids: string[], add: LibraryTag[], remove: string[]) =>
+    invoke<Game[]>('edit_game_tags', { ids, add, remove }),
   setFavorites: (ids: string[], favorite: boolean) =>
     invoke<Game[]>('set_game_favorites', { ids, favorite }),
   setPlayStatuses: (ids: string[], status: PlayStatus) =>

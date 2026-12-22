@@ -1,8 +1,9 @@
 import { useExitMotion } from './motion';
 import { engineLabel, supportedEngines } from './engines';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { tagKey, tagStats, tagTone } from './tags';
 import { launchLabel } from './qsp';
-import { engineTone, Icon, Modal, QuickMenu } from './ui';
+import { engineTone, Icon, Modal, QuickMenu, SearchField } from './ui';
 import type { IconName } from './ui';
 import type { Game, LibraryTag, PlayStatus } from './types';
 
@@ -74,6 +75,9 @@ export interface GameFilters {
   modes: string[];
   favoritesOnly?: boolean;
   tags?: string[];
+  excludedTags?: string[];
+  matchAny?: boolean;
+  untagged?: boolean;
 }
 export const emptyFilters = (): GameFilters => ({
   statuses: [],
@@ -81,8 +85,11 @@ export const emptyFilters = (): GameFilters => ({
   modes: [],
   favoritesOnly: false,
   tags: [],
+  excludedTags: [],
+  matchAny: false,
+  untagged: false,
 });
-type FilterGroup = 'statuses' | 'engines' | 'modes' | 'tags';
+type FilterGroup = 'statuses' | 'engines' | 'modes';
 export function PlayStatusControl({
   value,
   onChange,
@@ -127,7 +134,6 @@ export function PlayStatusControl({
   );
 }
 function filterAppearance(group: FilterGroup, key: string): { icon: IconName; tone: string } {
-  if (group === 'tags') return { icon: 'tag', tone: 'blue' };
   if (group === 'statuses') {
     return playAppearance[key as PlayStatus];
   }
@@ -161,6 +167,37 @@ function filterAppearance(group: FilterGroup, key: string): { icon: IconName; to
     )[key] || { icon: 'cpu', tone: 'slate' }
   );
 }
+export function filterCount(f: GameFilters) {
+  return (
+    f.statuses.length +
+    f.engines.length +
+    f.modes.length +
+    (f.tags?.length ?? 0) +
+    (f.excludedTags?.length ?? 0) +
+    Number(!!f.favoritesOnly) +
+    Number(!!f.untagged)
+  );
+}
+
+export function pruneTagFilters(f: GameFilters, tags: LibraryTag[]) {
+  const ids = new Set(tags.map((t) => t.id));
+  const keep = (keys?: string[]) => keys?.filter((id) => ids.has(id));
+  const included = keep(f.tags),
+    excluded = keep(f.excludedTags);
+  return included?.length === f.tags?.length && excluded?.length === f.excludedTags?.length
+    ? f
+    : { ...f, tags: included, excludedTags: excluded };
+}
+
+function matchesTags(game: Game, f: GameFilters) {
+  if (f.untagged) return game.tags.length === 0;
+  const has = (id: string) => game.tags.some((tag) => tag.id === id);
+  return (
+    !f.excludedTags?.some(has) &&
+    (!f.tags?.length || (f.matchAny ? f.tags.some(has) : f.tags.every(has)))
+  );
+}
+
 export function matchesFilters(game: Game, filters: GameFilters) {
   const status = game.play_status ?? (game.last_launched_at ? 'PLAYING' : 'UNPLAYED');
   return (
@@ -168,7 +205,7 @@ export function matchesFilters(game: Game, filters: GameFilters) {
     (!filters.engines.length || filters.engines.includes(game.engine)) &&
     (!filters.modes.length || filters.modes.includes(launchLabel(game))) &&
     (!filters.favoritesOnly || game.favorite) &&
-    (filters.tags ?? []).every((id) => game.tags.some((tag) => tag.id === id))
+    matchesTags(game, filters)
   );
 }
 export function engineQuickGroups(games: Game[]) {
@@ -314,20 +351,8 @@ export function LibraryFilters({
   const [open, setOpen] = useState(false);
   const exit = useExitMotion<HTMLDialogElement>(() => setOpen(false));
   const [draft, setDraft] = useState<GameFilters>(emptyFilters);
-  useEffect(() => {
-    setDraft((current) => {
-      const remaining = (current.tags ?? []).filter((id) => tags.some((tag) => tag.id === id));
-      return remaining.length === (current.tags?.length ?? 0)
-        ? current
-        : { ...current, tags: remaining };
-    });
-  }, [tags]);
-  const count =
-    value.statuses.length +
-    value.engines.length +
-    value.modes.length +
-    (value.tags?.length ?? 0) +
-    Number(!!value.favoritesOnly);
+  useEffect(() => setDraft((current) => pruneTagFilters(current, tags)), [tags]);
+  const count = filterCount(value);
   const engines = useMemo(
     () =>
       [...new Set([...supportedEngines, ...games.map((g) => g.engine), ...value.engines])].sort(
@@ -424,7 +449,6 @@ export function LibraryFilters({
                 ['statuses', '游玩状态', Object.entries(playLabels)],
                 ['engines', '游戏引擎', engines.map((e) => [e, engineLabel(e)])],
                 ['modes', '启动方式', launchModes.map((m) => [m, m])],
-                ['tags', '自定义标签（同时满足）', tags.map((tag) => [tag.id, tag.name])],
               ] as [FilterGroup, string, string[][]][]
             ).map(([group, title, options]) => (
               <fieldset key={group} className={`filter-group-${group}`}>
@@ -432,7 +456,7 @@ export function LibraryFilters({
                 <div className={`filter-options filter-options-${group}`}>
                   {options.map(([key, label]) => {
                     const appearance = filterAppearance(group, key);
-                    const selected = (draft[group] ?? []).includes(key);
+                    const selected = draft[group].some((item) => item === key);
                     return (
                       <label
                         key={key}
@@ -452,22 +476,129 @@ export function LibraryFilters({
                     );
                   })}
                 </div>
-                {group === 'tags' && (
-                  <>
-                    {!options.length && <p className="muted">尚无标签，可在游戏详情中添加。</p>}
-                    {onManageTags && (
-                      <button type="button" className="manage-tags-button" onClick={onManageTags}>
-                        <Icon name="tag" size={14} />
-                        管理标签
-                      </button>
-                    )}
-                  </>
-                )}
               </fieldset>
             ))}
+            <TagFilters
+              games={games}
+              tags={tags}
+              draft={draft}
+              change={setDraft}
+              manage={onManageTags}
+            />
           </div>
         </Modal>
       )}
     </>
+  );
+}
+
+function TagFilters({
+  games,
+  tags,
+  draft,
+  change,
+  manage,
+}: {
+  games: Game[];
+  tags: LibraryTag[];
+  draft: GameFilters;
+  change: (f: GameFilters) => void;
+  manage?: () => void;
+}) {
+  const [query, setQuery] = useState('');
+  const { counts, autoIds } = useMemo(() => tagStats(games), [games]);
+  const needle = tagKey(query);
+  const shown = tags.filter((tag) => tagKey(tag.name).includes(needle));
+  function pick(id: string, exclude: boolean) {
+    const toggle = (keys: string[] = [], active: boolean) =>
+      active && !keys.includes(id) ? [...keys, id] : keys.filter((key) => key !== id);
+    change({
+      ...draft,
+      untagged: false,
+      tags: toggle(draft.tags, !exclude),
+      excludedTags: toggle(draft.excludedTags, exclude),
+    });
+  }
+  return (
+    <fieldset className="filter-group-tags">
+      <legend>游戏标签</legend>
+      <div className="tag-filter-tools">
+        <div className="save-editor-tabs" role="group" aria-label="标签匹配方式">
+          {[false, true].map((any) => (
+            <button
+              type="button"
+              key={String(any)}
+              aria-pressed={!draft.untagged && !!draft.matchAny === any}
+              onClick={() => change({ ...draft, matchAny: any, untagged: false })}
+            >
+              {any ? '匹配任一' : '匹配全部'}
+            </button>
+          ))}
+          <button
+            type="button"
+            aria-pressed={!!draft.untagged}
+            onClick={() =>
+              change({ ...draft, tags: [], excludedTags: [], untagged: !draft.untagged })
+            }
+          >
+            无标签
+          </button>
+        </div>
+        <SearchField label="搜索标签" placeholder="搜索标签" value={query} onChange={setQuery} />
+        {manage && (
+          <button type="button" onClick={manage}>
+            <Icon name="tag" size={14} />
+            管理标签
+          </button>
+        )}
+      </div>
+      <div className="filter-options-tags">
+        {shown.map((tag) => {
+          const included = draft.tags?.includes(tag.id) ?? false;
+          const excluded = draft.excludedTags?.includes(tag.id) ?? false;
+          return (
+            <div
+              key={tag.id}
+              className="tag-filter-pair"
+              data-selected={included}
+              data-excluded={excluded}
+            >
+              <label title={tag.name}>
+                <input
+                  type="checkbox"
+                  aria-label={tag.name}
+                  checked={included}
+                  onChange={() => pick(tag.id, false)}
+                />
+                <span
+                  className="game-tag"
+                  data-tone={autoIds.has(tag.id) ? tagTone(tag.name, {}) : undefined}
+                >
+                  {tag.name}
+                </span>
+                <span className="muted">{counts.get(tag.id) ?? 0}</span>
+              </label>
+              <button
+                type="button"
+                title={excluded ? '取消排除' : '排除此标签'}
+                aria-label={'排除 ' + tag.name}
+                aria-pressed={excluded}
+                onClick={() => pick(tag.id, true)}
+              >
+                {excluded ? '已排除' : '−'}
+              </button>
+            </div>
+          );
+        })}
+        {!shown.length && (
+          <span className="muted">
+            {needle ? '没有匹配的标签' : '尚无标签，可在游戏详情中添加。'}
+          </span>
+        )}
+      </div>
+      {tags.length > 0 && (
+        <small className="muted">勾选包含的标签，点 − 排除。数字为全库关联数量。</small>
+      )}
+    </fieldset>
   );
 }

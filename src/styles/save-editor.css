@@ -396,12 +396,13 @@ button.save-editor-entry:active:not(:disabled) {
 }
 .save-diff .save-diff-columns {
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) repeat(2, minmax(0, 1fr)) minmax(0, 0.7fr);
+  grid-template-columns: minmax(0, 1.55fr) repeat(2, minmax(0, 1fr)) minmax(0, 0.7fr) 34px;
   gap: 12px;
   padding-inline: 14px;
   font-variant-numeric: tabular-nums;
 }
 .save-diff-heading {
+  border-inline: 1px solid transparent;
   font-size: 12px;
   font-weight: 600;
   color: var(--text-secondary);
@@ -425,4 +426,28 @@ button.save-editor-entry:active:not(:disabled) {
 
 .save-diff .save-editor-filters .search {
   min-width: min(134px, 100%);
+}
+
+.save-editor-field.is-located {
+  background: #e4f2ff;
+  box-shadow: inset 3px 0 #3288ef;
+}
+.save-diff .save-locate {
+  width: 30px;
+  min-height: 30px;
+  padding: 4px;
+  border-radius: 9px;
+  color: var(--accent);
+  box-shadow: none;
+}
+.save-diff .modal-footer {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.save-diff .modal-footer > button {
+  min-width: 0;
+  padding-inline: 10px;
+}
+.save-diff .save-editor-hint {
+  min-width: min(175px, 100%);
 }

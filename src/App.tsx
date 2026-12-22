@@ -61,6 +61,7 @@ import {
   FavoriteButton,
   GameTags,
   LibraryBatchActions,
+  BatchTags,
   LibrarySelectAll,
   TagManager,
 } from './LibraryOrganization';
@@ -75,6 +76,8 @@ import {
   PlayQuickFilters,
   engineQuickGroups,
   emptyFilters,
+  filterCount,
+  pruneTagFilters,
   matchesFilters,
 } from './gameStatus';
 import { qspConfig, suggestedPlayer } from './qsp';
@@ -100,6 +103,7 @@ export default function App() {
   const [games, setGames] = useState<Game[]>([]);
   const gamesById = indexGames(games);
   const [libraryTags, setLibraryTags] = useState<LibraryTag[]>([]);
+  const [batchGames, setBatchGames] = useState<Game[]>([]);
   const [tagManagerOpen, setTagManagerOpen] = useState(false);
   const [organizationBusy, setOrganizationBusy] = useState(false);
   const [playStatusSaving, setPlayStatusSaving] = useState(false);
@@ -115,16 +119,21 @@ export default function App() {
       return next;
     });
   }
-  async function organizationAction(work: () => Promise<void>) {
-    if (organizationRequest.current || taskActive || launchRequests.current.size > 0) return;
+  async function runOrganizationEdit(work: () => Promise<void>) {
+    if (organizationRequest.current || taskActive || launchRequests.current.size > 0)
+      throw new Error('请等待当前操作完成。');
     organizationRequest.current = true;
     setOrganizationBusy(true);
     try {
-      await action(work);
+      await work();
     } finally {
       organizationRequest.current = false;
       setOrganizationBusy(false);
     }
+  }
+  async function organizationAction(work: () => Promise<void>) {
+    if (organizationRequest.current || taskActive || launchRequests.current.size > 0) return;
+    await action(() => runOrganizationEdit(work));
   }
   async function toggleFavorite(game: Game) {
     await organizationAction(async () => {
@@ -165,10 +174,7 @@ export default function App() {
   async function refreshOrganization() {
     const [, tags] = await Promise.all([refreshLibrary(), api.libraryTags()]);
     setLibraryTags(tags);
-    setFilters((current) => ({
-      ...current,
-      tags: (current.tags ?? []).filter((id) => tags.some((tag) => tag.id === id)),
-    }));
+    setFilters((current) => pruneTagFilters(current, tags));
   }
 
   const [pathChecks, setPathChecks] = useState<Record<string, LibraryPathCheck>>({});
@@ -725,9 +731,37 @@ export default function App() {
       return next.size === current.size ? current : next;
     });
   }, [filtered]);
+  const selectedGames = () => filtered.filter((game) => librarySelected.has(game.id));
+  function applyBatchTags(add: LibraryTag[], remove: string[]) {
+    return runOrganizationEdit(async () => {
+      const saved = await api.editGameTags(
+        batchGames.map((g) => g.id),
+        add,
+        remove,
+      );
+      const updated = indexGames(saved);
+      setGames((current) =>
+        current.map((game) => {
+          const result = updated.get(game.id);
+          return result
+            ? {
+                ...game,
+                tags: result.tags,
+                auto_tag_ids: result.auto_tag_ids,
+                ignored_folder_tags: result.ignored_folder_tags,
+              }
+            : game;
+        }),
+      );
+      includeGameTags(saved);
+      setLibrarySelected(new Set());
+      setBatchGames([]);
+      setToast('已更新 ' + saved.length + ' 个游戏的标签。');
+    });
+  }
   async function applyBatchStatus(status: PlayStatus) {
     if (launchRequests.current.size) return;
-    const ids = filtered.filter((game) => librarySelected.has(game.id)).map((game) => game.id);
+    const ids = selectedGames().map((game) => game.id);
     if (!ids.length) return;
     await organizationAction(async () => {
       const saved = await api.setPlayStatuses(ids, status);
@@ -742,7 +776,7 @@ export default function App() {
     });
   }
   async function applyBatchFavorite(favorite: boolean) {
-    const ids = filtered.filter((game) => librarySelected.has(game.id)).map((game) => game.id);
+    const ids = selectedGames().map((game) => game.id);
     if (!ids.length) return;
     await organizationAction(async () => {
       const saved = await api.setFavorites(ids, favorite);
@@ -1252,6 +1286,7 @@ export default function App() {
                   selectAll={layout === 'grid' ? selectAllControl() : undefined}
                   onStatus={(status) => void applyBatchStatus(status)}
                   onFavorite={(favorite) => void applyBatchFavorite(favorite)}
+                  onTags={() => setBatchGames(selectedGames())}
                   onClear={() => setLibrarySelected(new Set())}
                 />
               ) : (
@@ -1259,15 +1294,7 @@ export default function App() {
                   <button
                     type="button"
                     className="quick-filter-chip quick-filter-all"
-                    aria-pressed={
-                      !filters.favoritesOnly &&
-                      !filters.tags?.length &&
-                      !filters.statuses.length &&
-                      !filters.engines.length &&
-                      !filters.modes.length &&
-                      !otherEnginesOnly &&
-                      !issuesOnly
-                    }
+                    aria-pressed={!filterCount(filters) && !otherEnginesOnly && !issuesOnly}
                     onClick={() => {
                       setFilters(emptyFilters());
                       setOtherEnginesOnly(false);
@@ -1553,14 +1580,7 @@ export default function App() {
                   </span>
                 </p>
                 <span className="library-total" role="status">
-                  {search ||
-                  filters.favoritesOnly ||
-                  filters.tags?.length ||
-                  filters.statuses.length ||
-                  filters.engines.length ||
-                  filters.modes.length ||
-                  otherEnginesOnly ||
-                  issuesOnly
+                  {search || filterCount(filters) > 0 || otherEnginesOnly || issuesOnly
                     ? `找到 ${filtered.length} / ${games.length} 个游戏`
                     : `共 ${games.length} 个游戏`}
                 </span>
@@ -1971,6 +1991,15 @@ export default function App() {
             />
           )}
         </Modal>
+      )}
+      {batchGames.length > 0 && (
+        <BatchTags
+          games={batchGames}
+          tags={libraryTags}
+          locked={taskActive || organizationBusy || launchingIds.size > 0}
+          onClose={() => setBatchGames([])}
+          onApply={applyBatchTags}
+        />
       )}
       {tagManagerOpen && (
         <TagManager

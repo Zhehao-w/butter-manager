@@ -91,21 +91,90 @@ impl Database {
         self.set_library_field(ids, "UPDATE games SET favorite=?2 WHERE id=?1", favorite)
     }
 
+    fn batch_ids(ids: &[String]) -> Result<Vec<String>> {
+        if ids.is_empty() || ids.len() > 10000 {
+            return Err(Error::Validation("请选择 1–10000 个游戏".into()));
+        }
+        let mut seen = HashSet::new();
+        Ok(ids
+            .iter()
+            .filter(|id| seen.insert(id.as_str()))
+            .cloned()
+            .collect())
+    }
+
+    pub fn edit_game_tags(
+        &mut self,
+        ids: &[String],
+        add: &[LibraryTag],
+        remove: &[String],
+    ) -> Result<Vec<Game>> {
+        let unique = Self::batch_ids(ids)?;
+        if add.len() > 32 || (add.is_empty() && remove.is_empty()) {
+            return Err(Error::Validation(
+                "请选择要修改的标签，每个游戏最多关联 32 个标签".into(),
+            ));
+        }
+        let tx = self.connection.transaction()?;
+        let additions = add
+            .iter()
+            .map(|tag| Self::resolve_tag(&tx, tag))
+            .collect::<Result<HashSet<_>>>()?;
+        let removals = remove.iter().collect::<HashSet<_>>();
+        for id in &removals {
+            if additions.contains(*id)
+                || !tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM library_tags WHERE id=?1)",
+                    [id],
+                    |r| r.get::<_, bool>(0),
+                )?
+            {
+                return Err(Error::Validation("标签冲突或已删除，请重新选择".into()));
+            }
+        }
+        for game in &unique {
+            if !tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM games WHERE id=?1)",
+                [game],
+                |r| r.get::<_, bool>(0),
+            )? {
+                return Err(Error::Validation("所选游戏已变化，请刷新列表后重试".into()));
+            }
+            for id in &removals {
+                // Only an existing automatic assignment becomes a scan exclusion.
+                tx.execute(
+                    "UPDATE folder_tag_state SET tag_id=NULL WHERE game_id=?1 AND tag_id=?2",
+                    params![game, id],
+                )?;
+                tx.execute(
+                    "DELETE FROM game_tags WHERE game_id=?1 AND tag_id=?2",
+                    params![game, id],
+                )?;
+            }
+            for id in &additions {
+                // Explicit additions are manual, including a mixed selection's automatic matches.
+                tx.execute(
+                    "DELETE FROM folder_tag_state WHERE game_id=?1 AND tag_id=?2",
+                    params![game, id],
+                )?;
+                tx.execute(
+                    "INSERT OR IGNORE INTO game_tags(game_id,tag_id) VALUES(?1,?2)",
+                    params![game, id],
+                )?;
+            }
+            Self::check_tag_limit(&tx, game)?;
+        }
+        tx.commit()?;
+        self.games_by_ids(&unique)
+    }
+
     fn set_library_field(
         &mut self,
         ids: &[String],
         sql: &str,
         value: impl rusqlite::ToSql,
     ) -> Result<Vec<Game>> {
-        if ids.is_empty() || ids.len() > 10000 {
-            return Err(Error::Validation("请选择 1–10000 个游戏".into()));
-        }
-        let mut seen = HashSet::new();
-        let unique: Vec<_> = ids
-            .iter()
-            .filter(|id| seen.insert(id.as_str()))
-            .cloned()
-            .collect();
+        let unique = Self::batch_ids(ids)?;
         let tx = self.connection.transaction()?;
         for id in &unique {
             if tx.execute(sql, params![id, value])? != 1 {
@@ -255,6 +324,9 @@ impl Database {
         }
         Self::assign_tags(tx, game_id, &changes.added)?;
         Self::add_folder_tags(tx, game_id, labels)?;
+        Self::check_tag_limit(tx, game_id)
+    }
+    fn check_tag_limit(tx: &Transaction<'_>, game_id: &str) -> Result<()> {
         if tx.query_row(
             "SELECT count(*) FROM game_tags WHERE game_id=?1",
             [game_id],
@@ -280,18 +352,22 @@ impl Database {
         Ok(())
     }
 
+    fn resolve_tag(tx: &Transaction<'_>, tag: &LibraryTag) -> Result<String> {
+        if tag.id.is_empty() {
+            Self::ensure_tag(tx, &tag.name)
+        } else {
+            // Stable IDs preserve renames and prevent stale drafts from recreating deleted tags.
+            tx.query_row("SELECT id FROM library_tags WHERE id=?1", [&tag.id], |r| {
+                r.get::<_, String>(0)
+            })
+            .optional()?
+            .ok_or_else(|| Error::Validation("标签已被删除，请重新打开资料再编辑".into()))
+        }
+    }
+
     fn assign_tags(tx: &Transaction<'_>, game_id: &str, tags: &[LibraryTag]) -> Result<()> {
         for tag in tags {
-            let id = if tag.id.is_empty() {
-                Self::ensure_tag(tx, &tag.name)?
-            } else {
-                // Stable IDs preserve renames and prevent stale drafts from recreating deleted tags.
-                tx.query_row("SELECT id FROM library_tags WHERE id=?1", [&tag.id], |r| {
-                    r.get::<_, String>(0)
-                })
-                .optional()?
-                .ok_or_else(|| Error::Validation("标签已被删除，请重新打开资料再编辑".into()))?
-            };
+            let id = Self::resolve_tag(tx, tag)?;
             tx.execute(
                 "INSERT OR IGNORE INTO game_tags(game_id,tag_id) VALUES(?1,?2)",
                 params![game_id, id],
@@ -529,6 +605,58 @@ mod tests {
         let db = Database::open(&path).unwrap();
         assert!(db.game("a").unwrap().favorite);
         assert_eq!(db.game("a").unwrap().tags, tags);
+    }
+
+    #[test]
+    fn bulk_tags_preserve_untouched_assignments_and_rollback_the_whole_batch() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut db = Database::open(&temp.path().join("isolated.db")).unwrap();
+        insert(&db, "a");
+        insert(&db, "b");
+        let ids = ["a".into(), "b".into(), "a".into()];
+        assign(&mut db, "a", &["保留"]);
+        let tx = db.connection.transaction().unwrap();
+        Database::add_folder_tags(&tx, "a", &["全CG".into(), "DLC".into()]).unwrap();
+        tx.commit().unwrap();
+        let tags = db.library_tags().unwrap();
+        let dlc = tags.iter().find(|t| t.name == "DLC").unwrap();
+        let cg = tags.iter().find(|t| t.name == "全CG").unwrap();
+        let games = db
+            .edit_game_tags(
+                &ids,
+                std::slice::from_ref(dlc),
+                std::slice::from_ref(&cg.id),
+            )
+            .unwrap();
+        assert_eq!(games.len(), 2);
+        let a = db.game("a").unwrap();
+        assert_eq!(a.tags.len(), 2);
+        assert!(a.auto_tag_ids.is_empty());
+        assert_eq!(a.ignored_folder_tags, [normalize_alias("全CG")]);
+        assert!(db.game("b").unwrap().ignored_folder_tags.is_empty());
+        let names: Vec<_> = (0..32).map(|i| format!("标签{i}")).collect();
+        assign(
+            &mut db,
+            "b",
+            &names.iter().map(String::as_str).collect::<Vec<_>>(),
+        );
+        let before = db.library_tags().unwrap();
+        let new_tag = LibraryTag {
+            id: String::new(),
+            name: "新标签".into(),
+        };
+        assert!(db.edit_game_tags(&ids, &[new_tag], &[]).is_err());
+        assert_eq!(db.library_tags().unwrap(), before);
+        assert_eq!(db.game("a").unwrap().tags, a.tags);
+        assert!(db.edit_game_tags(&ids, &[], &["deleted".into()]).is_err());
+        assert!(db
+            .edit_game_tags(
+                &["a".into(), "gone".into()],
+                &[],
+                std::slice::from_ref(&dlc.id)
+            )
+            .is_err());
+        assert_eq!(db.game("a").unwrap().tags, a.tags);
     }
 
     #[test]

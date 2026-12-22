@@ -307,6 +307,15 @@ fn set_game_favorite(
     with_library_edit(&state, |db| db.set_favorite(&id, favorite))
 }
 #[tauri::command]
+fn edit_game_tags(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+    add: Vec<crate::domain::LibraryTag>,
+    remove: Vec<String>,
+) -> CommandResult<Vec<Game>> {
+    with_library_edit(&state, |db| db.edit_game_tags(&ids, &add, &remove))
+}
+#[tauri::command]
 fn set_game_favorites(
     state: State<'_, AppState>,
     ids: Vec<String>,
@@ -1959,6 +1968,7 @@ pub fn run() {
             list_games,
             library_tags,
             set_game_favorite,
+            edit_game_tags,
             set_game_favorites,
             set_game_play_statuses,
             rename_library_tag,

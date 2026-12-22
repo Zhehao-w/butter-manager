@@ -7,7 +7,7 @@ import { useWindowCloseGuard } from './windowClose';
 import type { Game, LibraryTag, PlayStatus } from './types';
 import { playLabels } from './gameStatus';
 
-import { appendTag, tagKey } from './tags';
+import { appendTag, tagKey, tagStats, tagTone, type TagSource } from './tags';
 export function FavoriteButton({
   game,
   disabled,
@@ -91,6 +91,7 @@ export function LibraryBatchActions({
   selectAll,
   onStatus,
   onFavorite,
+  onTags,
   onClear,
 }: {
   selected: number;
@@ -100,6 +101,7 @@ export function LibraryBatchActions({
   busy: boolean;
   selectAll?: ReactNode;
   onStatus: (status: PlayStatus) => void;
+  onTags: () => void;
   onFavorite: (favorite: boolean) => void;
   onClear: () => void;
 }) {
@@ -157,6 +159,16 @@ export function LibraryBatchActions({
             <Icon name="star" size={14} />
             取消收藏
           </button>
+          <button
+            type="button"
+            aria-label="批量编辑标签"
+            title={title}
+            disabled={locked}
+            onClick={onTags}
+          >
+            <Icon name="tag" size={14} />
+            标签
+          </button>
         </div>
       </div>
       <button
@@ -169,22 +181,6 @@ export function LibraryBatchActions({
       </button>
     </div>
   );
-}
-
-// Import drafts use normalized names until new tags have persistent IDs.
-type TagSource = { automatic?: Set<string>; autoIds?: string[] };
-
-function tagTone(tag: LibraryTag | string, source: TagSource) {
-  const name = tagKey(typeof tag === 'string' ? tag : tag.name);
-  if (typeof tag !== 'string' && !source.automatic?.has(name) && !source.autoIds?.includes(tag.id))
-    return undefined;
-  if (name.endsWith('补丁')) return 'patch';
-  if (name === 'dlc') return 'dlc';
-  if (name === '后日谈') return 'story';
-  if (name.startsWith('全cg')) return 'cg';
-  if (name.startsWith('全回想')) return 'replay';
-  if (/中文|汉化|翻|官中/.test(name)) return 'translation';
-  return 'edition';
 }
 
 export function GameTags({ tags, ...source }: { tags: (LibraryTag | string)[] } & TagSource) {
@@ -337,12 +333,7 @@ export function TagManager({
   const editingId = editing?.tag.id;
   const dirty = !!editing && editing.name !== editing.tag.name;
   const canRename = dirty && !!editing?.name.trim() && !busy && !locked;
-  const tagCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const game of games)
-      for (const tag of game.tags) counts.set(tag.id, (counts.get(tag.id) ?? 0) + 1);
-    return counts;
-  }, [games]);
+  const { counts: tagCounts } = useMemo(() => tagStats(games), [games]);
   const affected = action ? (tagCounts.get(action.tag.id) ?? 0) : 0;
 
   useEffect(() => {
@@ -527,5 +518,158 @@ export function TagManager({
         </Modal>
       )}
     </>
+  );
+}
+
+export function BatchTags({
+  games,
+  tags,
+  locked,
+  onApply,
+  onClose,
+}: {
+  games: Game[];
+  tags: LibraryTag[];
+  locked: boolean;
+  onApply: (add: LibraryTag[], remove: string[]) => Promise<void>;
+  onClose: () => void;
+}) {
+  const { counts, autoIds } = useMemo(() => tagStats(games), [games]);
+  const [changes, setChanges] = useState(new Map<string, boolean>());
+  const [created, setCreated] = useState<LibraryTag[]>([]);
+  const [query, setQuery] = useState('');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const options = [...created, ...tags];
+  const key = tagKey(query);
+  const shown = options.filter((t) => tagKey(t.name).includes(key));
+  const canCreate = key && !shown.some((t) => tagKey(t.name) === key);
+  const busy = locked || saving;
+  const idOf = (tag: LibraryTag) => tag.id || 'new:' + tagKey(tag.name);
+  function create() {
+    if (!canCreate || busy) return;
+    if (Array.from(query.trim()).length > 40) {
+      setError('每个标签最多 40 个字符。');
+      return;
+    }
+    setError('');
+    const tag = { id: '', name: query.trim() };
+    setCreated([tag, ...created]);
+    setChanges(new Map(changes).set(idOf(tag), true));
+    setQuery('');
+  }
+  function toggle(id: string, count: number) {
+    setError('');
+    const next = new Map(changes);
+    if (!next.has(id)) next.set(id, count !== games.length);
+    else if (count > 0 && count < games.length && next.get(id)) next.set(id, false);
+    else next.delete(id);
+    setChanges(next);
+  }
+  async function apply() {
+    if (busy || !changes.size) return false;
+    setSaving(true);
+    setError('');
+    try {
+      await onApply(
+        options.filter((t) => changes.get(idOf(t))),
+        options.filter((t) => changes.get(idOf(t)) === false).map((t) => t.id),
+      );
+      return true;
+    } catch (reason) {
+      setError(String(reason));
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
+  useWindowCloseGuard({ dirty: !!changes.size, busy: saving, save: apply });
+  return (
+    <Modal
+      title="批量编辑标签"
+      variant="confirm"
+      className="modal-tag-manager batch-tags"
+      closeIconOnly
+      onClose={() => {
+        if (!saving) onClose();
+      }}
+      footer={
+        <div className="filter-actions">
+          <span className="muted">
+            已选 {games.length} 个游戏 · 变更 {changes.size} 个标签
+          </span>
+          <div className="filter-actions-end">
+            <button disabled={saving} onClick={onClose}>
+              取消
+            </button>
+            <button
+              className="primary"
+              disabled={!changes.size || busy}
+              onClick={() => void apply()}
+            >
+              应用
+            </button>
+          </div>
+        </div>
+      }
+    >
+      <div className="tag-filter-tools">
+        <SearchField
+          label="搜索或新建标签"
+          placeholder="搜索或新建标签"
+          value={query}
+          onChange={setQuery}
+        />
+        <button disabled={busy || !canCreate} onClick={create}>
+          新建并选中
+        </button>
+      </div>
+      <p className="muted">横线表示部分游戏拥有。点击可依次切换为全部添加、全部移除或保持原样。</p>
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+      <div className="batch-tag-list">
+        {shown.map((tag) => {
+          const id = idOf(tag),
+            count = counts.get(tag.id) ?? 0,
+            change = changes.get(id);
+          const mixed = change === undefined && count > 0 && count < games.length;
+          return (
+            <label key={id} data-changed={change !== undefined}>
+              <input
+                type="checkbox"
+                aria-label={tag.name}
+                disabled={busy}
+                ref={(input) => {
+                  if (input) input.indeterminate = mixed;
+                }}
+                checked={change ?? count === games.length}
+                onChange={() => toggle(id, count)}
+              />
+              <span
+                className="game-tag"
+                data-tone={autoIds.has(tag.id) ? tagTone(tag.name, {}) : undefined}
+              >
+                {tag.name}
+              </span>
+              <span className="muted">
+                {change === undefined
+                  ? count + '/' + games.length
+                  : change
+                    ? '全部添加'
+                    : '全部移除'}
+              </span>
+            </label>
+          );
+        })}
+        {!shown.length && (
+          <span className="muted">
+            {key ? '未找到标签，可新建并选中。' : '输入名称可新建标签。'}
+          </span>
+        )}
+      </div>
+    </Modal>
   );
 }

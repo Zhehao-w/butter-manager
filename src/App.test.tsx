@@ -2116,7 +2116,7 @@ describe('iteration interactions', () => {
         name: /导入/,
       }),
     );
-    expect(screen.getByRole('region', { name: '批量导入游戏' })).toBeTruthy();
+    const importPage = await screen.findByRole('region', { name: '批量导入游戏' });
     expect(screen.getByRole('button', { name: '添加文件夹' })).toBeTruthy();
     expect(api.startScan).not.toHaveBeenCalled();
     expect(api.register).not.toHaveBeenCalled();
@@ -2125,6 +2125,12 @@ describe('iteration interactions', () => {
       (screen.getByRole('textbox', { name: '搜索游戏或别名' }) as HTMLInputElement).value,
     ).toBe(game.display_title);
     expect(screen.getByRole('button', { name: game.display_title })).toBeTruthy();
+    fireEvent.click(
+      within(screen.getByRole('navigation', { name: '主导航' })).getByRole('button', {
+        name: /导入/,
+      }),
+    );
+    expect(await screen.findByRole('region', { name: '批量导入游戏' })).toBe(importPage);
   });
   it('opens MTool settings directly and preserves edits across setting categories before saving', async () => {
     vi.mocked(api.saveSettings).mockImplementation(async (settings) => settings);
@@ -4417,4 +4423,41 @@ it('refreshes the affected path after a rollback replaces a missing launch file'
   goLibrary();
   await waitForEnabledButton('启动 Recovered');
   expect(screen.queryByText('启动文件缺失')).toBeNull();
+});
+
+it('edits mixed batch tags, preserves choices on failure and applies only explicit changes', async () => {
+  const tag = { id: 'a', name: '全CG' };
+  const other = makeGame({ id: 'other', display_title: 'Other' });
+  const games = [{ ...game, tags: [tag] }, other];
+  vi.mocked(api.games).mockResolvedValue(games);
+  vi.mocked(api.libraryTags).mockResolvedValue([tag]);
+  vi.mocked(api.editGameTags)
+    .mockRejectedValueOnce(new Error('超过上限'))
+    .mockResolvedValue(games.map((g) => ({ ...g, tags: [{ id: 'new', name: '剧情' }] })));
+  render(<App />);
+  await screen.findByRole('button', { name: game.display_title });
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  click('批量选择');
+  fireEvent.click(screen.getByRole('checkbox', { name: '全选当前筛选结果' }));
+  click('批量编辑标签');
+  const modal = within(screen.getByRole('dialog', { name: '批量编辑标签' }));
+  const checkbox = modal.getByRole('checkbox', { name: '全CG' });
+  expect(checkbox).toHaveProperty('indeterminate', true);
+  fireEvent.click(checkbox);
+  expect(checkbox).toHaveProperty('checked', true);
+  fireEvent.click(checkbox);
+  expect(checkbox).toHaveProperty('checked', false);
+  fireEvent.change(modal.getByLabelText('搜索或新建标签'), { target: { value: '剧情' } });
+  click('新建并选中');
+  click('应用');
+  await modal.findByText('Error: 超过上限');
+  expect(api.editGameTags).toHaveBeenCalledWith(
+    expect.arrayContaining([game.id, other.id]),
+    [{ id: '', name: '剧情' }],
+    ['a'],
+  );
+  click('应用');
+  await screen.findByText('已选 0 个');
+  expect(screen.queryByRole('dialog', { name: '批量编辑标签' })).toBeNull();
+  expect(screen.getAllByText('剧情')).toHaveLength(2);
 });

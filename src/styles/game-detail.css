@@ -447,6 +447,9 @@ button.detail-footer-path {
 .detail-save-status.is-dirty {
   color: #b67b50;
 }
+.detail-card[data-detail-tab='aliases'] textarea {
+  min-height: clamp(112px, 26dvh, 260px);
+}
 .detail-card textarea {
   background: #f9fbff;
 }

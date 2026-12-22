@@ -174,7 +174,7 @@ button {
 .sidebar-bottom > button {
   min-height: 46px;
   padding: 10px 16px;
-  background: #f7faff66;
+  background: #f7faffdc;
   border-color: transparent;
 }
 .sidebar-bottom > button:not(.active):hover:not(:disabled),
@@ -185,47 +185,23 @@ button {
   border-color: #bdd7fa80;
 }
 .sidebar-art {
-  position: relative;
-  flex: 1 1 0;
+  flex: 1;
   min-height: 0;
-  overflow: hidden;
-  margin: 30px calc(0px - var(--sidebar-inset)) -10px;
+  position: relative;
   pointer-events: none;
+  /* Let the artwork extend behind Settings, while keeping navigation clear. */
+  margin: -24px calc(0px - var(--sidebar-inset)) -70px;
+  overflow: hidden;
 }
 .sidebar-art img {
   position: absolute;
-  inset: 0;
-  left: -6%;
-  right: auto;
-  width: 112%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center 30%;
-  opacity: 0.6;
-  filter: blur(0.2px);
-  mask-image: linear-gradient(to bottom, #000 92%, transparent);
-  -webkit-mask-image: linear-gradient(to bottom, #000 92%, transparent);
-}
-.sidebar-art-decorated {
-  position: absolute;
-  inset: 0;
-  overflow: visible;
-  margin: 0;
-}
-.sidebar-art-decorated img {
-  inset: auto;
   left: -20%;
-  bottom: 0;
   width: 140%;
-  height: auto;
-  /* Anchor the artwork to the sidebar edge independently of the settings button. */
-  max-height: 100%;
+  bottom: 0;
+  height: 100%;
   object-fit: contain;
   object-position: center bottom;
   opacity: 0.88;
-  filter: none;
-  mask-image: none;
-  -webkit-mask-image: none;
 }
 .sidebar-version {
   display: block;

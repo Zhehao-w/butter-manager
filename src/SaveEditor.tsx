@@ -95,7 +95,16 @@ export function SaveEditor({
   const alive = useRef(true);
   const active = useRef(false);
   const [comparing, setComparing] = useState(false);
+  const [resultIds, setResultIds] = useState<string[] | null>(null);
+  const [located, setLocated] = useState<string | null>(null);
+  useEffect(() => {
+    if (!located) return;
+    const timer = window.setTimeout(() => setLocated(null), 1800);
+    return () => window.clearTimeout(timer);
+  }, [located]);
   function clearDrafts() {
+    setResultIds(null);
+    setLocated(null);
     setDrafts({});
     setOnlyModified(false);
   }
@@ -305,6 +314,8 @@ export function SaveEditor({
     );
   }
   function chooseCategory(tab: string) {
+    setResultIds(null);
+    setLocated(null);
     if (renpy && tab !== category) {
       const slot = categorySlot(tab);
       if (slot) guarded(() => void run(() => load(slot.id)));
@@ -317,20 +328,34 @@ export function SaveEditor({
     () => new Map(document?.fields.map((field, index) => [field.id, { field, index }])),
     [document],
   );
+  function showDifference(id: string) {
+    const field = fieldsById.get(id)?.field;
+    if (!field) return;
+    const parents = new Set<string>();
+    let parent = field.parent_id;
+    while (parent && !parents.has(parent)) {
+      parents.add(parent);
+      parent = fieldsById.get(parent)?.field.parent_id;
+    }
+    setExpanded((previous) => new Set([...previous, ...parents]));
+    setCategory(field.category);
+    setOnlyModified(false);
+    setResultIds(null);
+    setSearch('');
+    setLocated(id);
+    setComparing(false);
+  }
   const visibleFields = useMemo(() => {
+    if (resultIds) return resultIds.flatMap((id) => fieldsById.get(id)?.field ?? []);
+    // Parent fields precede their children. A collapsed subtree needs no ancestor walks.
+    const open = new Set<string>();
     return (document?.fields ?? []).filter((field) => {
-      if (field.category !== category) return false;
-      let parent = field.parent_id;
-      if (!parent) return true;
-      const visited = new Set<string>();
-      while (parent) {
-        if (!expanded.has(parent) || visited.has(parent)) return false;
-        visited.add(parent);
-        parent = fieldsById.get(parent)?.field.parent_id;
-      }
+      if (field.category !== category || (field.parent_id && !open.has(field.parent_id)))
+        return false;
+      if (expanded.has(field.id)) open.add(field.id);
       return true;
     });
-  }, [document, fieldsById, category, expanded]);
+  }, [document, fieldsById, category, expanded, resultIds]);
   const needle = search.trim().toLocaleLowerCase();
   const searching = !!needle;
   const fieldSearch = useMemo(() => {
@@ -351,10 +376,12 @@ export function SaveEditor({
           .filter((entry) => entry !== undefined)
           .sort((a, b) => a.index - b.index)
           .map(({ field }) => field)
-      : (document?.fields ?? []);
+      : resultIds
+        ? visibleFields
+        : (document?.fields ?? []);
     if (!needle) return candidates;
     return candidates.filter((field) => {
-      if (!onlyModified && field.category !== category) return false;
+      if (!onlyModified && !resultIds && field.category !== category) return false;
       // Search the saved value as well as the draft while the user types.
       const saved = fieldSearch?.get(field.id) ?? '';
       const draft =
@@ -363,7 +390,17 @@ export function SaveEditor({
           : '';
       return (saved + draft).includes(needle);
     });
-  }, [document, fieldsById, visibleFields, category, needle, onlyModified, fieldSearch, drafts]);
+  }, [
+    document,
+    fieldsById,
+    visibleFields,
+    category,
+    needle,
+    onlyModified,
+    fieldSearch,
+    drafts,
+    resultIds,
+  ]);
   function row(field: SaveField) {
     const changed = field.id in drafts;
     const value = changed ? drafts[field.id] : field.value;
@@ -378,7 +415,7 @@ export function SaveEditor({
     const excerpt = hit > 28 ? '…' + preview.slice(hit - 24) : preview;
     return (
       <div
-        className={`save-editor-field ${changed ? 'is-changed' : ''}${field.parent_id ? ' is-child' : ''}`}
+        className={`save-editor-field ${located === field.id ? 'is-located ' : ''}${changed ? 'is-changed' : ''}${field.parent_id ? ' is-child' : ''}`}
         key={field.id}
       >
         {field.kind === 'container' && (
@@ -630,7 +667,7 @@ export function SaveEditor({
                   <button
                     key={tab}
                     role="tab"
-                    aria-selected={category === tab}
+                    aria-selected={!resultIds && category === tab}
                     disabled={busy || (renpy && !categorySlot(tab))}
                     title={
                       renpy && !categorySlot(tab)
@@ -643,6 +680,16 @@ export function SaveEditor({
                   </button>
                 ))}
               </div>
+              {resultIds && (
+                <button
+                  className="save-editor-modified-toggle"
+                  aria-pressed="true"
+                  onClick={() => setResultIds(null)}
+                  title="取消对比结果筛选"
+                >
+                  对比结果 ({resultIds.length}) <Icon name="close" size={12} />
+                </button>
+              )}
               <SearchField
                 label="存档字段"
                 value={search}
@@ -653,7 +700,10 @@ export function SaveEditor({
                 className="save-editor-modified-toggle"
                 aria-pressed={onlyModified}
                 disabled={busy || (!dirty && !onlyModified)}
-                onClick={() => setOnlyModified(!onlyModified)}
+                onClick={() => {
+                  setResultIds(null);
+                  setOnlyModified(!onlyModified);
+                }}
               >
                 只看已修改
               </button>
@@ -663,7 +713,15 @@ export function SaveEditor({
               label="存档字段"
               getKey={(field) => field.id}
               row={row}
-              resetKey={JSON.stringify([category, search, onlyModified, document.revision, slotId])}
+              locateId={located}
+              resetKey={JSON.stringify([
+                category,
+                search,
+                onlyModified,
+                document.revision,
+                slotId,
+                !!resultIds,
+              ])}
             >
               {!fields.length && (
                 <p className="muted save-editor-empty">
@@ -683,6 +741,14 @@ export function SaveEditor({
           current={document}
           slots={comparisonSlots}
           readSlot={readSlot}
+          onLocate={showDifference}
+          onResults={(ids) => {
+            setResultIds(ids);
+            setOnlyModified(false);
+            setLocated(null);
+            setSearch('');
+            setComparing(false);
+          }}
           onClose={() => setComparing(false)}
         />
       )}

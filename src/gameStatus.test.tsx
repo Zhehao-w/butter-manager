@@ -298,3 +298,37 @@ describe('library status and preferences', () => {
     expect(renderHook(useLibraryLayout).result.current[0]).toBe('list');
   });
 });
+
+it('searches tags, excludes independently and resets conflicting selections', () => {
+  const tags = [
+    { id: 'a', name: '全CG' },
+    { id: 'b', name: '机翻' },
+    { id: 'c', name: '官中' },
+  ];
+  const onChange = vi.fn();
+  const g = makeGame({ tags: [tags[0]], auto_tag_ids: ['a'] });
+  render(<LibraryFilters games={[g]} tags={tags} value={emptyFilters()} onChange={onChange} />);
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  click('筛选');
+  click('匹配任一');
+  const query = screen.getByLabelText('搜索标签');
+  fireEvent.change(query, { target: { value: 'cg' } });
+  expect(screen.queryByLabelText('官中')).toBeNull();
+  expect(screen.getByText('全CG').dataset.tone).toBe('cg');
+  fireEvent.click(screen.getByLabelText('全CG'));
+  fireEvent.change(query, { target: { value: '' } });
+  fireEvent.click(screen.getByLabelText('官中'));
+  fireEvent.click(screen.getByLabelText('机翻'));
+  click('排除 机翻');
+  expect(screen.getByLabelText('机翻')).toHaveProperty('checked', false);
+  click('完成');
+  const filters = onChange.mock.calls[0][0];
+  expect(matchesFilters(g, filters)).toBe(true);
+  expect(matchesFilters({ ...g, tags }, filters)).toBe(false);
+  expect(matchesFilters(statusGame, filters)).toBe(false);
+  click('筛选');
+  click('无标签');
+  click('完成');
+  expect(matchesFilters(statusGame, onChange.mock.calls[1][0])).toBe(true);
+  expect(matchesFilters(g, onChange.mock.calls[1][0])).toBe(false);
+});

@@ -52,7 +52,6 @@ import type {
   ImportRecoveryIssue,
 } from './types';
 import { PathBadge, RelocationEditor } from './maintenance';
-import { ImportPage } from './ImportPage';
 import { LibraryDuplicates } from './LibraryDuplicates';
 import { CandidateRow } from './CandidateRow';
 import { WindowTitleBar } from './WindowTitleBar';
@@ -61,6 +60,7 @@ import {
   FavoriteButton,
   GameTags,
   LibraryBatchActions,
+  BatchTags,
   LibrarySelectAll,
   TagManager,
 } from './LibraryOrganization';
@@ -75,6 +75,8 @@ import {
   PlayQuickFilters,
   engineQuickGroups,
   emptyFilters,
+  filterCount,
+  pruneTagFilters,
   matchesFilters,
 } from './gameStatus';
 import { qspConfig, suggestedPlayer } from './qsp';
@@ -100,6 +102,7 @@ export default function App() {
   const [games, setGames] = useState<Game[]>([]);
   const gamesById = indexGames(games);
   const [libraryTags, setLibraryTags] = useState<LibraryTag[]>([]);
+  const [batchGames, setBatchGames] = useState<Game[]>([]);
   const [tagManagerOpen, setTagManagerOpen] = useState(false);
   const [organizationBusy, setOrganizationBusy] = useState(false);
   const [playStatusSaving, setPlayStatusSaving] = useState(false);
@@ -115,16 +118,21 @@ export default function App() {
       return next;
     });
   }
-  async function organizationAction(work: () => Promise<void>) {
-    if (organizationRequest.current || taskActive || launchRequests.current.size > 0) return;
+  async function runOrganizationEdit(work: () => Promise<void>) {
+    if (organizationRequest.current || taskActive || launchRequests.current.size > 0)
+      throw new Error('请等待当前操作完成。');
     organizationRequest.current = true;
     setOrganizationBusy(true);
     try {
-      await action(work);
+      await work();
     } finally {
       organizationRequest.current = false;
       setOrganizationBusy(false);
     }
+  }
+  async function organizationAction(work: () => Promise<void>) {
+    if (organizationRequest.current || taskActive || launchRequests.current.size > 0) return;
+    await action(() => runOrganizationEdit(work));
   }
   async function toggleFavorite(game: Game) {
     await organizationAction(async () => {
@@ -165,10 +173,7 @@ export default function App() {
   async function refreshOrganization() {
     const [, tags] = await Promise.all([refreshLibrary(), api.libraryTags()]);
     setLibraryTags(tags);
-    setFilters((current) => ({
-      ...current,
-      tags: (current.tags ?? []).filter((id) => tags.some((tag) => tag.id === id)),
-    }));
+    setFilters((current) => pruneTagFilters(current, tags));
   }
 
   const [pathChecks, setPathChecks] = useState<Record<string, LibraryPathCheck>>({});
@@ -181,6 +186,10 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('library');
   const [importOpen, setImportOpen] = useState(false);
+  // Load on first visit and keep the page mounted for drafts and background jobs.
+  const [ImportPage, setImportPage] = useState<typeof import('./ImportPage').ImportPage | null>(
+    null,
+  );
   const [importBusy, setImportBusy] = useState(false);
   const [duplicateBusy, setDuplicateBusy] = useState(false);
   const [importRecoveryIssues, setImportRecoveryIssues] = useState<ImportRecoveryIssue[]>([]);
@@ -321,6 +330,23 @@ export default function App() {
   const autoSelected = useRef(new Set<string>());
   const [starting, setStarting] = useState(false);
   const { notice, setToast, setSaved, setError, dismiss } = useNotifications();
+  useEffect(() => {
+    if (!importOpen || ImportPage) return;
+    let cancelled = false;
+    void import('./ImportPage').then(
+      (module) => {
+        if (!cancelled) setImportPage(() => module.ImportPage);
+      },
+      () => {
+        if (cancelled) return;
+        setImportOpen(false);
+        setError('导入页面加载失败，请重新打开导入。');
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [importOpen, ImportPage, setError]);
   const desktop = isTauri();
 
   function mergeChanges(changes: ScanCandidate[]) {
@@ -725,9 +751,37 @@ export default function App() {
       return next.size === current.size ? current : next;
     });
   }, [filtered]);
+  const selectedGames = () => filtered.filter((game) => librarySelected.has(game.id));
+  function applyBatchTags(add: LibraryTag[], remove: string[]) {
+    return runOrganizationEdit(async () => {
+      const saved = await api.editGameTags(
+        batchGames.map((g) => g.id),
+        add,
+        remove,
+      );
+      const updated = indexGames(saved);
+      setGames((current) =>
+        current.map((game) => {
+          const result = updated.get(game.id);
+          return result
+            ? {
+                ...game,
+                tags: result.tags,
+                auto_tag_ids: result.auto_tag_ids,
+                ignored_folder_tags: result.ignored_folder_tags,
+              }
+            : game;
+        }),
+      );
+      includeGameTags(saved);
+      setLibrarySelected(new Set());
+      setBatchGames([]);
+      setToast('已更新 ' + saved.length + ' 个游戏的标签。');
+    });
+  }
   async function applyBatchStatus(status: PlayStatus) {
     if (launchRequests.current.size) return;
-    const ids = filtered.filter((game) => librarySelected.has(game.id)).map((game) => game.id);
+    const ids = selectedGames().map((game) => game.id);
     if (!ids.length) return;
     await organizationAction(async () => {
       const saved = await api.setPlayStatuses(ids, status);
@@ -742,7 +796,7 @@ export default function App() {
     });
   }
   async function applyBatchFavorite(favorite: boolean) {
-    const ids = filtered.filter((game) => librarySelected.has(game.id)).map((game) => game.id);
+    const ids = selectedGames().map((game) => game.id);
     if (!ids.length) return;
     await organizationAction(async () => {
       const saved = await api.setFavorites(ids, favorite);
@@ -1091,7 +1145,7 @@ export default function App() {
             MTool
           </button>
         </nav>
-        <div className="sidebar-art sidebar-art-decorated" aria-hidden="true">
+        <div className="sidebar-art" aria-hidden="true">
           <img src={sidebarCharacter} alt="" draggable={false} />
         </div>
         <div className="sidebar-bottom">
@@ -1252,6 +1306,7 @@ export default function App() {
                   selectAll={layout === 'grid' ? selectAllControl() : undefined}
                   onStatus={(status) => void applyBatchStatus(status)}
                   onFavorite={(favorite) => void applyBatchFavorite(favorite)}
+                  onTags={() => setBatchGames(selectedGames())}
                   onClear={() => setLibrarySelected(new Set())}
                 />
               ) : (
@@ -1259,15 +1314,7 @@ export default function App() {
                   <button
                     type="button"
                     className="quick-filter-chip quick-filter-all"
-                    aria-pressed={
-                      !filters.favoritesOnly &&
-                      !filters.tags?.length &&
-                      !filters.statuses.length &&
-                      !filters.engines.length &&
-                      !filters.modes.length &&
-                      !otherEnginesOnly &&
-                      !issuesOnly
-                    }
+                    aria-pressed={!filterCount(filters) && !otherEnginesOnly && !issuesOnly}
                     onClick={() => {
                       setFilters(emptyFilters());
                       setOtherEnginesOnly(false);
@@ -1413,8 +1460,12 @@ export default function App() {
                             </div>
                             {renderLibraryLaunch(g)}
                           </td>
-                          <td title={g.current_version === 'Unknown' ? '版本未知' : undefined}>
-                            {displayVersion(g.current_version)}
+                          <td
+                            title={g.current_version === 'Unknown' ? '版本未知' : g.current_version}
+                          >
+                            <span className="library-version">
+                              {displayVersion(g.current_version)}
+                            </span>
                           </td>
                           <td>
                             <LaunchBadge game={g} />
@@ -1553,14 +1604,7 @@ export default function App() {
                   </span>
                 </p>
                 <span className="library-total" role="status">
-                  {search ||
-                  filters.favoritesOnly ||
-                  filters.tags?.length ||
-                  filters.statuses.length ||
-                  filters.engines.length ||
-                  filters.modes.length ||
-                  otherEnginesOnly ||
-                  issuesOnly
+                  {search || filterCount(filters) > 0 || otherEnginesOnly || issuesOnly
                     ? `找到 ${filtered.length} / ${games.length} 个游戏`
                     : `共 ${games.length} 个游戏`}
                 </span>
@@ -1591,7 +1635,7 @@ export default function App() {
                     游戏整理 <span className="count">{preview.length}</span>
                   </>
                 }
-                description="确认启动文件和版本。切换页面后保留结果与选择。"
+                description="确认启动文件和版本，切换页面保留选择。"
               >
                 <div className="header-actions">
                   <button
@@ -1817,7 +1861,12 @@ export default function App() {
               </div>
             </section>
           )}
-          {settings && (
+          {importOpen && !settingsOpen && !ImportPage && (
+            <p role="status" className="muted">
+              正在加载导入页面…
+            </p>
+          )}
+          {settings && ImportPage && (
             <ImportPage
               libraryTags={libraryTags}
               recoveryIssues={importRecoveryIssues}
@@ -1971,6 +2020,15 @@ export default function App() {
             />
           )}
         </Modal>
+      )}
+      {batchGames.length > 0 && (
+        <BatchTags
+          games={batchGames}
+          tags={libraryTags}
+          locked={taskActive || organizationBusy || launchingIds.size > 0}
+          onClose={() => setBatchGames([])}
+          onApply={applyBatchTags}
+        />
       )}
       {tagManagerOpen && (
         <TagManager

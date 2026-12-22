@@ -1145,7 +1145,7 @@ export default function App() {
             MTool
           </button>
         </nav>
-        <div className="sidebar-art sidebar-art-decorated" aria-hidden="true">
+        <div className="sidebar-art" aria-hidden="true">
           <img src={sidebarCharacter} alt="" draggable={false} />
         </div>
         <div className="sidebar-bottom">
@@ -1460,8 +1460,12 @@ export default function App() {
                             </div>
                             {renderLibraryLaunch(g)}
                           </td>
-                          <td title={g.current_version === 'Unknown' ? '版本未知' : undefined}>
-                            {displayVersion(g.current_version)}
+                          <td
+                            title={g.current_version === 'Unknown' ? '版本未知' : g.current_version}
+                          >
+                            <span className="library-version">
+                              {displayVersion(g.current_version)}
+                            </span>
                           </td>
                           <td>
                             <LaunchBadge game={g} />
@@ -1631,7 +1635,7 @@ export default function App() {
                     游戏整理 <span className="count">{preview.length}</span>
                   </>
                 }
-                description="确认启动文件和版本。切换页面后保留结果与选择。"
+                description="确认启动文件和版本，切换页面保留选择。"
               >
                 <div className="header-actions">
                   <button

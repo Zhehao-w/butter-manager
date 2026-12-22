@@ -138,57 +138,40 @@ textarea {
   border-top: 1px solid var(--line);
   background: #f6f9ff;
 }
-.modal.modal-maintenance {
-  height: min(300px, calc(100dvh - 48px));
-}
-.modal-maintenance .modal-header h2 {
-  margin: 0;
-}
-.modal-maintenance .modal-body > p {
-  margin-bottom: 12px;
-}
-.modal-maintenance .modal-footer {
-  flex: none;
-  padding: 16px 24px 20px;
-  border-top: 1px solid var(--line);
-  background: #f6f9ff;
-}
 .modal-rename .modal-body > p {
   margin: 12px 0 0;
   font-size: 12px;
 }
-.modal.modal-delete-game {
-  width: min(480px, calc(100vw - 44px));
-  height: fit-content;
+.modal.modal-maintenance {
   max-height: min(420px, calc(100dvh - 48px));
 }
-.modal-delete-game .modal-header {
+.modal-maintenance .modal-header {
   padding: 16px 22px;
 }
-.modal-delete-game .modal-header h2 {
+.modal-maintenance .modal-header h2 {
+  margin: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.modal-delete-game .modal-scroll-shell {
-  flex: 0 1 auto;
-  padding: 0;
-  overflow: auto;
+.modal-maintenance .modal-scroll-shell {
   overscroll-behavior: contain;
 }
-.modal-delete-game .modal-body {
-  height: auto;
-  overflow: visible;
+.modal-maintenance .modal-body {
   padding: 16px 22px;
   scrollbar-gutter: auto;
   font-size: 13px;
 }
-.modal-delete-game .modal-body > p {
+.modal-maintenance .modal-body > p {
   margin: 0 0 10px;
   line-height: 1.6;
 }
-.modal-delete-game .modal-body > :last-child {
+.modal-maintenance .modal-body > :last-child {
   margin-bottom: 0;
+}
+.modal-maintenance > .modal-footer {
+  flex: none;
+  padding: 12px 22px;
 }
 .modal-delete-game .delete-save-list {
   list-style: none;
@@ -215,9 +198,6 @@ textarea {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-.modal-delete-game .modal-footer {
-  padding: 12px 22px;
 }
 .maintenance-confirm {
   position: relative;

@@ -60,6 +60,7 @@
   opacity: 0.5;
 }
 .favorite-button {
+  min-height: 0;
   width: 28px;
   height: 28px;
   padding: 0;
@@ -205,8 +206,10 @@
   align-items: center;
   gap: 12px;
 }
-.library-selection-toggle {
-  min-inline-size: 104px;
+@media (min-width: 1241px) {
+  .library-selection-toggle {
+    min-inline-size: 104px;
+  }
 }
 .library-selection-toggle[aria-pressed='true'] {
   color: var(--accent);

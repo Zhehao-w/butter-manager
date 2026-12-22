@@ -457,7 +457,7 @@ export function ImportPage({
       <PageHeader
         icon="import"
         title="导入游戏"
-        description="批量导入新游戏，或关联已有游戏更新版本。内部存档可保留，旧版本移入回收站。"
+        description="批量导入或更新游戏，可保留内部存档，旧版移入回收站。"
       >
         <div className="header-actions">
           <BrowseButton

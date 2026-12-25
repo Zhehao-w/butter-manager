@@ -382,7 +382,7 @@ export function SettingsPage({
           />
           <section className="reset-library" aria-label="清空游戏库">
             <h3>清空游戏库</h3>
-            <p>清除全部管理记录和设置，游戏与存档文件保持原位。</p>
+            <p>清除全部管理记录、自定义图标和设置，游戏与存档文件保持原位。</p>
             {resetOpen ? (
               <Modal
                 title="清空游戏库？"
@@ -396,7 +396,7 @@ export function SettingsPage({
               >
                 <div role="alert">
                   <p>
-                    删除数据库中的全部游戏、别名、存档路径记录、运行历史和设置。游戏与存档文件保持原位。
+                    删除数据库中的全部游戏、别名、存档路径记录、运行历史和设置，并清除自定义图标。游戏与存档文件保持原位。
                   </p>
                   <label>
                     输入“清空数据库”确认

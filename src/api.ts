@@ -35,7 +35,13 @@ import type {
   ImportDuplicatePlan,
   VersionHistory,
 } from './types';
+export type GameIcon = { url: string; source: 'custom' | 'exe' | 'file' };
+
 export const api = {
+  gameIcon: (id: string, defaultOnly = false) =>
+    invoke<GameIcon | null>('game_icon', { id, defaultOnly }),
+  chooseGameIcon: () => invoke<GameIcon | null>('choose_game_icon'),
+  saveGameIcon: (id: string, url: string | null) => invoke<void>('save_game_icon', { id, url }),
   previewLibraryRelocation: (
     oldRoot: string,
     newRoot: string,

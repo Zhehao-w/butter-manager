@@ -375,7 +375,7 @@ export function GameMaintenance({
             </div>
           }
         >
-          <p>仅移除库记录、别名、存档路径记录和运行历史；游戏与存档文件保留。</p>
+          <p>移除库记录、自定义图标、别名、存档路径记录和运行历史；游戏与存档文件保留。</p>
           <p className="path delete-path">{game.install_path}</p>
           {message && (
             <p className="error" role="alert">

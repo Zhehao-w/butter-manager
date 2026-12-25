@@ -1,3 +1,4 @@
+import { GameIconButton } from './GameIcon';
 import { LaunchButton, launchBlockReason } from './LaunchButton';
 import { DiscardConfirmation } from './DiscardConfirmation';
 import { useSelectionMotion, useExitMotion } from './motion';
@@ -788,29 +789,32 @@ export function GameDetail({
           <div className="detail-card-grid">
             <section className="panel detail-card" {...panelProps('basic')}>
               <div className="form-grid detail-basic-fields">
-                <label className="detail-name-field">
-                  <span>显示名称</span>
-                  <input
-                    required
-                    title={draft.display_title}
-                    value={draft.display_title}
-                    onChange={(event) => field('display_title', event.target.value)}
-                  />
-                </label>
-                <label
-                  className={`detail-name-field ${draft.canonical_title === draft.display_title ? 'is-duplicate' : ''}`}
-                  title={
-                    draft.canonical_title === draft.display_title ? '与显示名称相同' : undefined
-                  }
-                >
-                  <span>标准名称</span>
-                  <input
-                    required
-                    title={draft.canonical_title}
-                    value={draft.canonical_title}
-                    onChange={(event) => field('canonical_title', event.target.value)}
-                  />
-                </label>
+                <div className="detail-identity">
+                  <GameIconButton game={game} onSaved={() => setSaved('游戏图标已保存。')} />
+                  <label className="detail-name-field">
+                    <span>显示名称</span>
+                    <input
+                      required
+                      title={draft.display_title}
+                      value={draft.display_title}
+                      onChange={(event) => field('display_title', event.target.value)}
+                    />
+                  </label>
+                  <label
+                    className={`detail-name-field ${draft.canonical_title === draft.display_title ? 'is-duplicate' : ''}`}
+                    title={
+                      draft.canonical_title === draft.display_title ? '与显示名称相同' : undefined
+                    }
+                  >
+                    <span>标准名称</span>
+                    <input
+                      required
+                      title={draft.canonical_title}
+                      value={draft.canonical_title}
+                      onChange={(event) => field('canonical_title', event.target.value)}
+                    />
+                  </label>
+                </div>
                 <p className="muted full detail-name-help">
                   标准名称用于识别与关联。改目录名请到「记录与管理 → 重命名目录」。
                 </p>

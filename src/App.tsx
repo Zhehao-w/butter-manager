@@ -73,7 +73,6 @@ import {
   LibraryFilters,
   EngineQuickFilters,
   PlayQuickFilters,
-  engineQuickGroups,
   emptyFilters,
   filterCount,
   pruneTagFilters,
@@ -256,16 +255,11 @@ export default function App() {
   const playingOrder = playingFirst ? (playingRule === 'follow' ? sort : playingRule) : undefined;
   const [filters, setFilters] = useState(emptyFilters);
   const [otherEnginesOnly, setOtherEnginesOnly] = useState(false);
-  const [quickEngineCount, setQuickEngineCount] = useState(5);
-  const popularEngines = useMemo(
-    () =>
-      new Set(
-        engineQuickGroups(games)
-          .popular.slice(0, quickEngineCount)
-          .map((group) => group.engine),
-      ),
-    [games, quickEngineCount],
-  );
+  function clearLibraryFilters() {
+    setFilters(emptyFilters());
+    setOtherEnginesOnly(false);
+    setIssuesOnly(false);
+  }
   const libraryEpoch = useRef(0);
   const currentScanId = useRef<string | null>(null);
   const [scanSearch, setScanSearch] = useState('');
@@ -317,7 +311,7 @@ export default function App() {
   useLayoutEffect(() => {
     viewScroll.current.library = 0;
     if (libraryScroll.current) libraryScroll.current.scrollTop = 0;
-  }, [search, sort, playingOrder, issuesOnly, filters, otherEnginesOnly]);
+  }, [search, sort, playingOrder, issuesOnly, filters]);
   const [scanId, setScanId] = useState<string | null>(null);
   const [taskId, setTaskId] = useState<string | null>(null);
   const [showCheckBanner, setShowCheckBanner] = useState(false);
@@ -725,25 +719,15 @@ export default function App() {
       sortedGames.filter(
         (game) =>
           matchesFilters(game, filters) &&
-          (!otherEnginesOnly || !popularEngines.has(game.engine)) &&
           (!issuesOnly || (!!pathChecks[game.id] && pathChecks[game.id].state !== 'available')) &&
           (!needle || searchableGames.get(game.id)?.some((field) => field.includes(needle))),
       ),
-    [
-      sortedGames,
-      searchableGames,
-      needle,
-      pathChecks,
-      issuesOnly,
-      filters,
-      otherEnginesOnly,
-      popularEngines,
-    ],
+    [sortedGames, searchableGames, needle, pathChecks, issuesOnly, filters],
   );
   // Filter changes never retain an invisible selection; sorting and view changes keep UUIDs.
   useEffect(() => {
     setLibrarySelected(new Set());
-  }, [search, issuesOnly, filters, otherEnginesOnly, previewOpen, importOpen, settingsOpen]);
+  }, [search, issuesOnly, filters, previewOpen, importOpen, settingsOpen]);
   useEffect(() => {
     const visible = new Set(filtered.map((game) => game.id));
     setLibrarySelected((current) => {
@@ -932,7 +916,7 @@ export default function App() {
   );
   prepareLibraryReorder.current = useLibraryReorder(
     libraryScroll,
-    `${layout}:${cardColumns}:${sort}:${playingOrder ?? ''}:${search}:${JSON.stringify(filters)}:${issuesOnly}:${otherEnginesOnly}`,
+    `${layout}:${cardColumns}:${sort}:${playingOrder ?? ''}:${search}:${JSON.stringify(filters)}:${issuesOnly}`,
     (playingFirst || sort.startsWith('played')) && !previewOpen && !importOpen && !settingsOpen,
   );
   const virtualizer = useVirtualizer<HTMLElement, HTMLElement>({
@@ -1264,7 +1248,7 @@ export default function App() {
                     value={filters}
                     onChange={(value) => {
                       setFilters(value);
-                      setOtherEnginesOnly(false);
+                      if (value.engines !== filters.engines) setOtherEnginesOnly(false);
                     }}
                   />
                   {compactTools ? (
@@ -1314,12 +1298,8 @@ export default function App() {
                   <button
                     type="button"
                     className="quick-filter-chip quick-filter-all"
-                    aria-pressed={!filterCount(filters) && !otherEnginesOnly && !issuesOnly}
-                    onClick={() => {
-                      setFilters(emptyFilters());
-                      setOtherEnginesOnly(false);
-                      setIssuesOnly(false);
-                    }}
+                    aria-pressed={!filterCount(filters) && !issuesOnly}
+                    onClick={clearLibraryFilters}
                   >
                     <Icon name="library" size={16} />
                     全部
@@ -1351,7 +1331,6 @@ export default function App() {
                       games={games}
                       engines={filters.engines}
                       other={otherEnginesOnly}
-                      onVisibleCountChange={setQuickEngineCount}
                       onChange={(engines, other) => {
                         setFilters((current) => ({ ...current, engines }));
                         setOtherEnginesOnly(other);
@@ -1604,7 +1583,7 @@ export default function App() {
                   </span>
                 </p>
                 <span className="library-total" role="status">
-                  {search || filterCount(filters) > 0 || otherEnginesOnly || issuesOnly
+                  {search || filterCount(filters) > 0 || issuesOnly
                     ? `找到 ${filtered.length} / ${games.length} 个游戏`
                     : `共 ${games.length} 个游戏`}
                 </span>
@@ -1905,7 +1884,9 @@ export default function App() {
                 setLibraryTags([]);
                 setLibrarySelected(new Set());
                 setPathChecks({});
-                setIssuesOnly(false);
+                clearLibraryFilters();
+                setSelectionMode(false);
+                setImportPage(null);
                 setLinkCandidate(null);
                 setSettings(report.settings);
                 setSelectedId(null);

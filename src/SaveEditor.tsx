@@ -314,12 +314,12 @@ export function SaveEditor({
     );
   }
   function chooseCategory(tab: string) {
-    setResultIds(null);
-    setLocated(null);
     if (renpy && tab !== category) {
       const slot = categorySlot(tab);
       if (slot) guarded(() => void run(() => load(slot.id)));
     } else {
+      setResultIds(null);
+      setLocated(null);
       setOnlyModified(false);
       setCategory(tab);
     }

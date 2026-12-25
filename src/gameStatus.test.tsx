@@ -65,7 +65,12 @@ describe('library status and preferences', () => {
     expect(buttons).toHaveLength(6);
     expect(buttons.at(-1)?.textContent).toBe('其他');
     fireEvent.click(buttons.at(-1)!);
-    expect(onChange).toHaveBeenLastCalledWith([], true);
+    expect(onChange).toHaveBeenLastCalledWith(
+      [...new Set(games.map((g) => g.engine))].filter(
+        (engine) => !popular.some((p) => p.engine === engine),
+      ),
+      true,
+    );
     const changed = [
       ...games,
       ...Array.from({ length: 4 }, (_, index) => ({

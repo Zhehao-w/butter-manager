@@ -457,21 +457,29 @@ describe('Save Editor Lite', () => {
   it('offers RenPy Variables and Persistent tabs with dirty slot-switch confirmation', async () => {
     const normal = doc();
     normal.slot.format = 'RenPy';
+    const other = renpyDoc('two');
+    other.fields[0].value = 17;
     const persistent = doc('persistent');
     persistent.slot.format = 'Persistent';
     persistent.fields = [field('persistent.money', 10, 'number', 'persistent')];
     vi.mocked(api.listEditableSaves).mockResolvedValue({
       detected_locations: [],
-      slots: [normal.slot, persistent.slot],
+      slots: [normal.slot, other.slot, persistent.slot],
       warnings: [],
     });
     vi.mocked(api.readEditableSave).mockImplementation(async (_game, id) =>
-      id === 'persistent' ? persistent : normal,
+      id === 'persistent' ? persistent : id === 'two' ? other : normal,
     );
     render(<SaveEditor game={game} onClose={vi.fn()} />);
     fireEvent.change(await screen.findByLabelText('金钱'), { target: { value: '9' } });
+    fireEvent.click(screen.getByRole('button', { name: '对比存档' }));
+    await screen.findByText('+12');
+    fireEvent.click(screen.getByRole('button', { name: '仅看对比结果' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Persistent' }));
-    expect(api.readEditableSave).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: '继续编辑' }));
+    expect(screen.getByRole('button', { name: '对比结果 (1)' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Persistent' }));
+    expect(api.readEditableSave).toHaveBeenCalledTimes(2);
     fireEvent.click(
       within(await screen.findByRole('dialog', { name: '放弃未保存的存档修改？' })).getByRole(
         'button',

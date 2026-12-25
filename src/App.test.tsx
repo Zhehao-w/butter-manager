@@ -1291,6 +1291,7 @@ describe('iteration interactions', () => {
       expect(!!screen.queryByRole('button', { name: entry.display_title })).toBe(
         !popular.includes(entry.engine),
       );
+    expect(screen.getByRole('button', { name: '筛选 (2)' })).toBeTruthy();
     expect(screen.getByText('找到 2 / 8 个游戏')).toBeTruthy();
     fireEvent.change(screen.getByRole('textbox', { name: '搜索游戏或别名' }), {
       target: { value: 'Title 7' },
@@ -2564,6 +2565,8 @@ describe('iteration interactions', () => {
   it('requires exact confirmation, preserves data on cancel/error and clears session preview and settings on success', async () => {
     await scan();
     goLibrary();
+    fireEvent.click(screen.getByRole('button', { name: '正在玩' }));
+    fireEvent.click(screen.getByRole('button', { name: '批量选择' }));
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     const modal = screen.getByRole('region', { name: '设置页面' });
     const maintenance = modal.querySelector<HTMLDetailsElement>('.settings-maintenance')!;
@@ -2602,6 +2605,7 @@ describe('iteration interactions', () => {
     fireEvent.click(within(modal).getByRole('button', { name: '确认清空数据库' }));
     await waitFor(() => expect(screen.queryByRole('region', { name: '设置页面' })).toBeNull());
     expect(api.clearLibrary).toHaveBeenLastCalledWith('清空数据库');
+    expect(screen.getByRole('button', { name: '全部' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.queryByRole('button', { name: game.display_title })).toBeNull();
     expect(screen.queryByText(/查看上次扫描结果/)).toBeNull();
     expect(screen.queryByText('启动文件：main-v1.2.exe')).toBeNull();

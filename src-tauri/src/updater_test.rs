@@ -2322,6 +2322,32 @@ fn legacy_rollback_discards_tags_detected_only_in_new_version() {
 }
 
 #[test]
+fn batch_tag_edit_after_preview_cannot_overflow_an_update() {
+    let f = Fixture::new();
+    let tag = |i| crate::domain::LibraryTag {
+        id: String::new(),
+        name: format!("标签{i}"),
+    };
+    let id = f.plan_with(true, true, |s| {
+        s.tag_changes = Some(TagChanges {
+            added: vec![tag(32)],
+            ..Default::default()
+        });
+    });
+    f.db.lock()
+        .unwrap()
+        .edit_game_tags(
+            std::slice::from_ref(&f.id),
+            &(0..32).map(tag).collect::<Vec<_>>(),
+            &[],
+        )
+        .unwrap();
+    assert!(f.apply(&id).unwrap_err().to_string().contains("标签已变化"));
+    assert_eq!(f.store.get(&id).unwrap().status, "preview");
+    assert!(f.source.is_dir());
+}
+
+#[test]
 fn excluding_package_label_keeps_same_named_manual_tag() {
     let mut f = Fixture::new();
     let renamed = f.source.with_file_name("下载 v2 [全CG]");

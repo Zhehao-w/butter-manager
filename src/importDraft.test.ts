@@ -16,6 +16,18 @@ it('scopes manual removals to the current association and keeps package exclusio
   expect(importTags(associate(linked, other.id, other, c), c, other).tags).toEqual(game.tags);
 });
 
+it('keeps typed launch arguments when confirming a new game or leaving an association', () => {
+  const c = makeCandidate();
+  const draft = { ...initialSelection(c), launch_arguments: '-dx11' };
+  expect(associate(draft, null, undefined, c)).toMatchObject({
+    new_override: true,
+    launch_arguments: '-dx11',
+  });
+  expect(associate({ ...draft, existing_id: 'a' }, null, undefined, c).launch_arguments).toBe(
+    '-dx11',
+  );
+});
+
 it('undoing a new tag leaves no permanent exclusion', () => {
   const c = makeCandidate();
   const d = initialSelection(c);

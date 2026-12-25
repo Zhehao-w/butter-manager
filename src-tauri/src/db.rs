@@ -7,6 +7,25 @@ use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use std::path::Path;
 use uuid::Uuid;
 
+const MIGRATIONS: &[&str] = &[
+    include_str!("../migrations/001_initial.sql"),
+    include_str!("../migrations/002_working_directory.sql"),
+    include_str!("../migrations/003_launch_history.sql"),
+    include_str!("../migrations/004_scan_workers.sql"),
+    include_str!("../migrations/005_engine_source.sql"),
+    include_str!("../migrations/006_launch_source.sql"),
+    include_str!("../migrations/007_external_player.sql"),
+    include_str!("../migrations/008_play_status.sql"),
+    include_str!("../migrations/009_version_history.sql"),
+    include_str!("../migrations/010_duplicate_ignores.sql"),
+    include_str!("../migrations/011_duplicate_reviews.sql"),
+    include_str!("../migrations/012_import_memories.sql"),
+    include_str!("../migrations/013_library_organization.sql"),
+    include_str!("../migrations/014_launch_arguments.sql"),
+    include_str!("../migrations/015_mtool_strategy.sql"),
+    include_str!("../migrations/016_folder_tags.sql"),
+];
+
 mod organization;
 pub(crate) use organization::tag_name;
 
@@ -345,110 +364,28 @@ impl Database {
         Ok(())
     }
     pub fn open(path: &Path) -> Result<Self> {
-        let connection = Connection::open(path)?;
+        let mut connection = Connection::open(path)?;
         connection.busy_timeout(std::time::Duration::from_secs(5))?;
         connection.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")?;
         let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        if version > 16 {
+        if version > MIGRATIONS.len() as i64 {
             return Err(Error::Validation("数据库版本较新，当前程序无法打开".into()));
         }
-        if version == 0 {
-            connection.execute_batch("BEGIN IMMEDIATE;")?;
-            if let Err(error) =
-                connection.execute_batch(include_str!("../migrations/001_initial.sql"))
-            {
-                connection.execute_batch("ROLLBACK;")?;
-                return Err(error.into());
+        for (index, sql) in MIGRATIONS.iter().enumerate().skip(version as usize) {
+            // Schema 7 rebuilds games while preserving references from other tables.
+            let rebuild = index + 1 == 7;
+            if rebuild {
+                connection.execute_batch("PRAGMA foreign_keys=OFF;")?;
             }
-            connection.execute_batch("COMMIT;")?;
-        }
-        if version < 2 {
-            let transaction = connection.unchecked_transaction()?;
-            transaction.execute_batch(include_str!("../migrations/002_working_directory.sql"))?;
-            transaction.commit()?;
-        }
-        if version < 3 {
-            let transaction = connection.unchecked_transaction()?;
-            transaction.execute_batch(include_str!("../migrations/003_launch_history.sql"))?;
-            transaction.commit()?;
-        }
-        if version < 4 {
-            let transaction = connection.unchecked_transaction()?;
-            transaction.execute_batch(include_str!("../migrations/004_scan_workers.sql"))?;
-            transaction.commit()?;
-        }
-        if version < 5 {
-            let transaction = connection.unchecked_transaction()?;
-            transaction.execute_batch(include_str!("../migrations/005_engine_source.sql"))?;
-            transaction.commit()?;
-        }
-        if version < 6 {
-            let transaction = connection.unchecked_transaction()?;
-            transaction.execute_batch(include_str!("../migrations/006_launch_source.sql"))?;
-            transaction.commit()?;
-        }
-        if version < 7 {
-            connection.execute_batch("PRAGMA foreign_keys=OFF;")?;
-            let migration = (|| -> Result<()> {
-                let transaction = connection.unchecked_transaction()?;
-                transaction.execute_batch(include_str!("../migrations/007_external_player.sql"))?;
-                let violated = transaction
-                    .prepare("PRAGMA foreign_key_check")?
-                    .exists([])?;
-                if violated {
-                    return Err(Error::Validation("迁移发现关联记录损坏，已回滚".into()));
-                }
-                transaction.commit()?;
-                Ok(())
-            })();
-            connection.execute_batch("PRAGMA foreign_keys=ON;")?;
-            migration?;
-        }
-        if version < 8 {
-            let transaction = connection.unchecked_transaction()?;
-            transaction.execute_batch(include_str!("../migrations/008_play_status.sql"))?;
-            transaction.commit()?;
-        }
-        if version < 9 {
-            let transaction = connection.unchecked_transaction()?;
-            transaction.execute_batch(include_str!("../migrations/009_version_history.sql"))?;
-            transaction.commit()?;
-        }
-        if version < 10 {
-            let transaction = connection.unchecked_transaction()?;
-            transaction.execute_batch(include_str!("../migrations/010_duplicate_ignores.sql"))?;
-            transaction.commit()?;
-        }
-        if version < 11 {
-            let transaction = connection.unchecked_transaction()?;
-            transaction.execute_batch(include_str!("../migrations/011_duplicate_reviews.sql"))?;
-            transaction.commit()?;
-        }
-        if version < 12 {
-            let transaction = connection.unchecked_transaction()?;
-            transaction.execute_batch(include_str!("../migrations/012_import_memories.sql"))?;
-            transaction.commit()?;
-        }
-        if version < 13 {
-            let transaction = connection.unchecked_transaction()?;
-            transaction
-                .execute_batch(include_str!("../migrations/013_library_organization.sql"))?;
-            transaction.commit()?;
-        }
-        if version < 14 {
-            let transaction = connection.unchecked_transaction()?;
-            transaction.execute_batch(include_str!("../migrations/014_launch_arguments.sql"))?;
-            transaction.commit()?;
-        }
-        if version < 15 {
-            let transaction = connection.unchecked_transaction()?;
-            transaction.execute_batch(include_str!("../migrations/015_mtool_strategy.sql"))?;
-            transaction.commit()?;
-        }
-        if version < 16 {
-            let transaction = connection.unchecked_transaction()?;
-            transaction.execute_batch(include_str!("../migrations/016_folder_tags.sql"))?;
-            transaction.commit()?;
+            let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            tx.execute_batch(sql)?;
+            if rebuild && tx.prepare("PRAGMA foreign_key_check")?.exists([])? {
+                return Err(Error::Validation("迁移发现关联记录损坏，已回滚".into()));
+            }
+            tx.commit()?;
+            if rebuild {
+                connection.execute_batch("PRAGMA foreign_keys=ON;")?;
+            }
         }
         Ok(Self { connection })
     }
@@ -1138,22 +1075,9 @@ impl Database {
         self.connection.execute_batch("PRAGMA secure_delete=ON;")?;
         let transaction = self.connection.transaction()?;
         transaction.execute_batch("DROP TABLE folder_tag_state; DROP TABLE game_tags; DROP TABLE library_tags; DROP TABLE import_memories; DROP TABLE duplicate_reviews; DROP TABLE version_history; DROP TABLE launch_history; DROP TABLE aliases; DROP TABLE save_paths; DROP TABLE games; DROP TABLE settings;")?;
-        transaction.execute_batch(include_str!("../migrations/001_initial.sql"))?;
-        transaction.execute_batch(include_str!("../migrations/002_working_directory.sql"))?;
-        transaction.execute_batch(include_str!("../migrations/003_launch_history.sql"))?;
-        transaction.execute_batch(include_str!("../migrations/004_scan_workers.sql"))?;
-        transaction.execute_batch(include_str!("../migrations/005_engine_source.sql"))?;
-        transaction.execute_batch(include_str!("../migrations/006_launch_source.sql"))?;
-        transaction.execute_batch(include_str!("../migrations/007_external_player.sql"))?;
-        transaction.execute_batch(include_str!("../migrations/008_play_status.sql"))?;
-        transaction.execute_batch(include_str!("../migrations/009_version_history.sql"))?;
-        transaction.execute_batch(include_str!("../migrations/010_duplicate_ignores.sql"))?;
-        transaction.execute_batch(include_str!("../migrations/011_duplicate_reviews.sql"))?;
-        transaction.execute_batch(include_str!("../migrations/012_import_memories.sql"))?;
-        transaction.execute_batch(include_str!("../migrations/013_library_organization.sql"))?;
-        transaction.execute_batch(include_str!("../migrations/014_launch_arguments.sql"))?;
-        transaction.execute_batch(include_str!("../migrations/015_mtool_strategy.sql"))?;
-        transaction.execute_batch(include_str!("../migrations/016_folder_tags.sql"))?;
+        for sql in MIGRATIONS {
+            transaction.execute_batch(sql)?;
+        }
         transaction.commit()?;
         // Logical reset has committed. A compaction failure must not leave stale records in the UI.
         let warning = self.compact_reset_file().err().map(|error| {

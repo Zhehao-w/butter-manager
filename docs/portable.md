@@ -35,10 +35,13 @@ butter-manager/
 └── data/
     ├── library.sqlite3（以及运行时的 -wal / -shm）
     ├── imports/
+    ├── icons/（自定义游戏图标，首次保存时建立）
     ├── caches/
     ├── logs/
     └── EBWebView/（WebView2 创建的用户数据，含 localStorage）
 ```
+
+`icons/` 保存按游戏 ID 命名的自定义 PNG 缩略图，迁移时与数据库一起保留。`caches/icons/` 只存自动识别结果，关闭管理器后可清理，下次显示时会重新生成。
 
 `caches/` 与 `logs/` 是 Tauri 对应目录 API 的位置，目前没有额外日志插件。WebView2 自己的缓存保存在其用户数据结构中。系统 WebView2 Runtime 本体、Windows 临时文件/崩溃报告等由系统管理，不能保证全部位于应用目录。
 

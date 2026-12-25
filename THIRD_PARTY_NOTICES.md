@@ -23,3 +23,5 @@ Unity 文件编辑新增 RustCrypto `aes` / `cbc` / `pbkdf2`（MIT OR Apache-2.0
 新增 Unity 编解码及相关依赖的 MIT 许可原文保存在 [unity-save-LICENSES.txt](src/assets/third-party/unity-save-LICENSES.txt)，并随应用嵌入“设置 → 依赖组件 · 许可说明”。
 
 1.6.0 的文件写入监测使用 Rust 库 `notify` 8.2.2（CC0-1.0）。具体版本和传递依赖见 [Cargo.lock](src-tauri/Cargo.lock)。
+
+本地图标缩略图由 Rust `image` 处理，仅开启 PNG、ICO、BMP 和 JPEG。新增依赖的许可见 [game-icons-LICENSES.txt](src/assets/third-party/game-icons-LICENSES.txt)，同时随应用打包。

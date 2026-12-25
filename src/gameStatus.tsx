@@ -226,13 +226,11 @@ export function EngineQuickFilters({
   engines,
   other,
   onChange,
-  onVisibleCountChange,
 }: {
   games: Game[];
   engines: string[];
   other: boolean;
   onChange: (engines: string[], other: boolean) => void;
-  onVisibleCountChange?: (count: number) => void;
 }) {
   const { popular } = useMemo(() => engineQuickGroups(games), [games]);
   const container = useRef<HTMLDivElement>(null);
@@ -253,7 +251,6 @@ export function EngineQuickFilters({
         count++;
       }
       setVisibleCount(count);
-      onVisibleCountChange?.(count);
     };
     fit();
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
@@ -263,9 +260,14 @@ export function EngineQuickFilters({
       observer?.disconnect();
       window.removeEventListener('resize', fit);
     };
-  }, [popular, onVisibleCountChange]);
-  const otherCount =
-    games.length - popular.slice(0, visibleCount).reduce((sum, group) => sum + group.count, 0);
+  }, [popular]);
+  const visible = popular.slice(0, visibleCount);
+  const otherCount = games.length - visible.reduce((sum, group) => sum + group.count, 0);
+  function selectOther() {
+    const remaining = new Set(games.map((g) => g.engine));
+    for (const { engine } of visible) remaining.delete(engine);
+    onChange([...remaining], true);
+  }
   const options = [
     ...popular.map(({ engine, count }) => ({
       key: `engine:${engine}`,
@@ -295,9 +297,17 @@ export function EngineQuickFilters({
           type="button"
           aria-pressed={option.active}
           disabled={!option.count && !option.active}
-          onClick={() =>
-            onChange(option.active ? [] : option.engines, !option.active && option.other)
+          title={
+            option.other
+              ? other
+                ? engines.map(engineLabel).join('、')
+                : `其他引擎 · ${otherCount} 个游戏`
+              : undefined
           }
+          onClick={() => {
+            if (option.other && !option.active) selectOther();
+            else onChange(option.active ? [] : option.engines, false);
+          }}
         >
           <Icon name={option.icon} size={16} />
           {option.label}

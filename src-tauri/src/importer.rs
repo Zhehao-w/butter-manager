@@ -38,6 +38,8 @@ fn invalid(message: impl Into<String>) -> Error {
     Error::Validation(message.into())
 }
 
+const JOURNAL_LIMIT: u64 = 16 * 1024 * 1024;
+
 fn write_synced_json(path: &Path, value: &impl Serialize) -> Result<()> {
     let mut writer = BufWriter::with_capacity(64 * 1024, File::create(path)?);
     serde_json::to_writer(&mut writer, value).map_err(|e| invalid(e.to_string()))?;
@@ -203,7 +205,7 @@ pub struct TagChanges {
     pub removed_ids: Vec<String>,
 }
 
-#[derive(Clone, Default, Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize, PartialEq)]
 struct TagPreview {
     added: Vec<String>,
     removed: Vec<String>,
@@ -537,7 +539,7 @@ impl ImportStore {
                     if scanner::is_link(&metadata) || !metadata.is_file() {
                         return Err(invalid("导入记录不能是链接或目录"));
                     }
-                    if metadata.len() > 16 * 1024 * 1024 {
+                    if metadata.len() > JOURNAL_LIMIT {
                         return Err(invalid("导入记录超过读取上限"));
                     }
                     let mut plan: Plan = serde_json::from_reader(BufReader::with_capacity(
@@ -783,6 +785,17 @@ impl ImportStore {
         uuid::Uuid::parse_str(&plan.id).map_err(|_| invalid("无效的导入记录"))?;
         let temp = self.directory.join(format!("{}.tmp", plan.id));
         let target = self.directory.join(format!("{}.json", plan.id));
+        write_synced_json(&temp, plan)?;
+        // Leave room for per-item checkpoints before accepting a new batch.
+        let limit = if plan.status == "preview" {
+            JOURNAL_LIMIT - 2 * 1024 * 1024
+        } else {
+            JOURNAL_LIMIT
+        };
+        if fs::metadata(&temp)?.len() > limit {
+            fs::remove_file(temp)?;
+            return Err(invalid("导入记录过大，请减少选择项并分批导入"));
+        }
         // Immutable inventories are written once. State checkpoints stay small even for large batches.
         for (index, item) in plan.items.iter().enumerate() {
             let path = self.directory.join(format!("{}-{index}.manifest", plan.id));
@@ -796,7 +809,6 @@ impl ImportStore {
                 fs::rename(temp, path)?;
             }
         }
-        write_synced_json(&temp, plan)?;
         fs::rename(temp, target)?;
         let mut saved = plan.clone();
         for (index, item) in saved.items.iter_mut().enumerate() {
@@ -1085,6 +1097,11 @@ impl ImportStore {
             } else {
                 None
             };
+            // Recovery uses the confirmed selection, not the scan's launcher suggestions.
+            candidate.executables.clear();
+            candidate.bats.clear();
+            candidate.save_hints.clear();
+            candidate.warnings.clear();
             plan.items.push(Item {
                 tag_preview,
                 association_memory,
@@ -1180,6 +1197,14 @@ impl ImportStore {
         for item in plan.items.iter().filter(|item| item.state == "pending") {
             updater::check_identity_target(item, false, &database.lock().unwrap())?;
             if let Some(changes) = &item.selection.tag_changes {
+                if let Some(id) = &item.selection.existing_id {
+                    let game = games.iter().find(|g| &g.id == id);
+                    let (preview, count) =
+                        changes.preview(game, item.candidate.folder_tags.as_ref())?;
+                    if count > 32 || preview != item.tag_preview {
+                        return Err(invalid("游戏标签已变化，请返回调整并重新生成导入计划"));
+                    }
+                }
                 for tag in changes.added.iter().filter(|tag| !tag.id.is_empty()) {
                     if library_tags.is_none() {
                         library_tags = Some(database.lock().unwrap().library_tags()?);
@@ -2593,6 +2618,14 @@ mod tests {
         let f = Fixture::new();
         let good_source = f.game("good");
         let good_id = f.plan(std::slice::from_ref(&good_source));
+        let mut oversized = f.store.get(&good_id).unwrap();
+        oversized.items[0].selection.title = "x".repeat(JOURNAL_LIMIT as usize);
+        assert!(f
+            .store
+            .save(&oversized)
+            .unwrap_err()
+            .to_string()
+            .contains("分批导入"));
         let bad_source = f.game("broken manifest");
         let bad_id = f.plan(std::slice::from_ref(&bad_source));
         let manifest = f.store.directory.join(format!("{bad_id}-0.manifest"));

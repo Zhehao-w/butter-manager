@@ -91,23 +91,26 @@ export function associate(
   installed: Game | undefined,
   candidate?: ScanCandidate,
 ): ImportDraft {
-  if (id && draft.existing_id === id) return draft;
+  if (draft.existing_id === id) return id ? draft : { ...draft, new_override: true };
   const inheritEngine =
     !draft.engine_override &&
     (candidate
       ? candidate.engine === 'Unknown' && draft.executable === suggestedPlayer(candidate)
       : draft.engine === 'Unknown');
   // Switching targets clears overrides tied to the previous installation.
-  const strategy_manual = !draft.existing_id && draft.strategy_manual;
+  const switchingGames = !!draft.existing_id && !!id;
+  const strategy_manual = !switchingGames && draft.strategy_manual;
   const detectedEngine = draft.engine_override || inheritEngine ? 'Unknown' : draft.engine;
   return {
     ...draft,
     ...inheritedLaunch,
+    launch_arguments: switchingGames ? undefined : draft.launch_arguments,
     tag_changes: draft.tag_changes && {
       ...draft.tag_changes,
       removed_ids: [],
-      removed: draft.tag_changes.removed.filter((name) =>
-        candidate?.folder_tags?.tags.some((label) => tagKey(label) === tagKey(name)),
+      removed: draft.tag_changes.removed.filter(
+        (name) =>
+          !candidate || candidate.folder_tags?.tags.some((label) => tagKey(label) === tagKey(name)),
       ),
     },
     existing_id: id,

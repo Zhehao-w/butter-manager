@@ -3,6 +3,7 @@ use crate::domain::{
     Error, Game, GameEdit, LaunchConfiguration, MToolLaunchPreview, RegistrationSelection,
     RelocateGame, ResetReport, Settings, ToolCheck,
 };
+use crate::game_icons;
 use crate::importer::{self, ImportStore, PlanView, Selection};
 use crate::jobs::{JobPage, TaskManager};
 use crate::{jobs, launcher, paths, scanner};
@@ -279,6 +280,60 @@ fn with_db<T>(
 fn list_games(state: State<'_, AppState>) -> CommandResult<Vec<Game>> {
     with_db(&state, |db| db.games())
 }
+#[tauri::command]
+async fn game_icon(
+    state: State<'_, AppState>,
+    id: String,
+    default_only: bool,
+) -> CommandResult<Option<game_icons::Icon>> {
+    let data = state.data.clone();
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let game = db
+            .lock()
+            .map_err(|_| "数据库锁不可用")?
+            .game(&id)
+            .map_err(|e| e.to_string())?;
+        Ok(game_icons::read(&data, &game, default_only))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn choose_game_icon(app: tauri::AppHandle) -> CommandResult<Option<game_icons::Icon>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(file) = app
+            .dialog()
+            .file()
+            .set_title("选择游戏图标")
+            .add_filter("游戏图标", &["png", "jpg", "jpeg", "bmp", "ico"])
+            .blocking_pick_file()
+        else {
+            return Ok(None);
+        };
+        let path = file.into_path().map_err(|e| e.to_string())?;
+        game_icons::choose(&path)
+            .map(Some)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn save_game_icon(
+    state: State<'_, AppState>,
+    id: String,
+    url: Option<String>,
+) -> CommandResult<()> {
+    let state = state.inner();
+    with_library_edit(state, |db| {
+        db.game(&id)?;
+        game_icons::save(&state.data, &id, url.as_deref())
+    })
+}
+
 // Organization writes share the existing activity gate with file jobs and launch requests.
 fn with_library_edit<T>(
     state: &AppState,
@@ -892,6 +947,7 @@ fn remove_game(state: State<'_, AppState>, id: String, confirmation: String) -> 
         crate::maintenance::check_rename_paths(&state.data, &[Path::new(&game.install_path)])?;
         db.remove_game(&id)
     })?;
+    game_icons::forget(&state.data, &id);
     state.tasks.update_registration(&removed.install_path, None);
     Ok(())
 }
@@ -975,6 +1031,7 @@ async fn delete_game_files(
             match database.remove_game(&id) {
                 Ok(_) => {
                     tasks.update_registration(&game.install_path, None);
+                    game_icons::forget(&data, &id);
                     report.removed = true;
                 }
                 Err(e) => report.error = Some(format!("文件已送入回收站，但库记录移除失败：{e}")),
@@ -1470,6 +1527,7 @@ async fn clear_library(
             .and_then(|mut db| db.clear_library().map_err(|e| e.to_string()));
         job.finish(result.as_ref().map(|_| vec![]).map_err(Clone::clone));
         if result.is_ok() {
+            game_icons::clear(&data);
             tasks.clear_finished().map_err(|e| e.to_string())?;
         }
         result
@@ -1966,6 +2024,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             open_data_directory,
             list_games,
+            game_icon,
+            choose_game_icon,
+            save_game_icon,
             library_tags,
             set_game_favorite,
             edit_game_tags,

@@ -7,6 +7,7 @@ pub mod domain;
 mod engine_detection;
 pub mod external_player;
 mod folder_tags;
+pub mod game_icons;
 pub mod import_duplicate;
 pub mod import_sources;
 pub mod importer;

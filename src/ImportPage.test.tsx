@@ -2069,7 +2069,7 @@ it('keeps manual version and strategy when editing a recovered plan', async () =
   await expandSettings('基本信息');
   expect(screen.getByRole('textbox', { name: '版本' })).toHaveProperty('value', 'custom-1');
 });
-it('restores inherited Bakin settings when reselecting an unidentified original EXE', async () => {
+it('inherits Bakin for unidentified EXEs and switches to injection for a detected Unity EXE', async () => {
   const old = makeGame({
     engine: 'RPG Developer Bakin',
     mtool_strategy: 'BAKIN',
@@ -2082,13 +2082,16 @@ it('restores inherited Bakin settings when reselecting an unidentified original 
   });
   vi.mocked(api.chooseLaunchFile)
     .mockResolvedValueOnce('other.exe')
-    .mockResolvedValueOnce('game.exe');
-  vi.mocked(api.selectedLaunchEngine).mockResolvedValue('Unity');
+    .mockResolvedValueOnce('game.exe')
+    .mockResolvedValueOnce('unknown.exe');
+  vi.mocked(api.selectedLaunchEngine)
+    .mockResolvedValueOnce('Unity')
+    .mockResolvedValueOnce('Unknown');
   renderNewImport({ games: [old], settings: { ...settings, mtool_root: 'Shared' } });
   await expandSettings('启动配置');
   const field = screen.getByRole('combobox', { name: 'MTool 启动策略' }) as HTMLSelectElement;
   expect(field.value).toBe('BAKIN');
-  for (const f of ['other.exe', 'game.exe']) {
+  for (const f of ['other.exe', 'game.exe', 'unknown.exe']) {
     await waitForEnabledButton('更改启动文件');
     fireEvent.click(screen.getByRole('button', { name: '更改启动文件' }));
     await screen.findAllByText(f);

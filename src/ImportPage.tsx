@@ -114,7 +114,7 @@ export function ImportPage({
     update,
     changeAssociation,
     restoreDraft,
-  } = useImportDrafts(gamesById);
+  } = useImportDrafts();
   const [scanId, setScanId] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);

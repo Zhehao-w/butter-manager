@@ -2499,6 +2499,15 @@ describe('iteration interactions', () => {
       },
       {
         ...candidate,
+        install_path: 'E:/Butter/tie',
+        suggested_title: '同分候选',
+        executables: ['A.exe', 'B.exe'].map((relative_path) => ({
+          ...candidate.executables[0],
+          relative_path,
+        })),
+      },
+      {
+        ...candidate,
         install_path: 'E:/Butter/unresolved',
         suggested_title: '未找到启动文件',
         status: 'incomplete',
@@ -2515,16 +2524,20 @@ describe('iteration interactions', () => {
     vi.mocked(api.job).mockResolvedValue({
       ...job,
       changes: items,
-      next_cursor: 5,
-      change_count: 5,
-      total: 5,
-      processed: 5,
+      next_cursor: items.length,
+      change_count: items.length,
+      total: items.length,
+      processed: items.length,
     });
     render(<App />);
     await waitForEnabledButton('扫描目录');
     fireEvent.click(screen.getByRole('button', { name: '扫描目录' }));
     openScan();
     await screen.findByText('可入库');
+    expect(screen.getByRole('checkbox', { name: '同分候选' })).toMatchObject({
+      checked: false,
+      disabled: true,
+    });
     expect(screen.queryByRole('button', { name: '全不选' })).toBeNull();
     expect(screen.getByRole('button', { name: '全选' }).getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(screen.getByRole('button', { name: '全选' }));
@@ -2638,16 +2651,25 @@ describe('iteration interactions', () => {
     await scan();
     fireEvent.click(screen.getByRole('button', { name: '更改启动文件' }));
     vi.mocked(api.chooseLaunchFile).mockResolvedValue('包装/new-v2.0.exe');
+    let finish!: (value: [string, string]) => void;
+    vi.mocked(api.suggestVersion).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
     fireEvent.click(screen.getByRole('button', { name: '浏览启动文件…' }));
     await screen.findByText('启动文件：包装/new-v2.0.exe');
-    await waitFor(() =>
-      expect((screen.getByRole('textbox', { name: '游戏版本' }) as HTMLInputElement).value).toBe(
-        'v2.0',
-      ),
-    );
+    expect(screen.getByRole('button', { name: '加入游戏库' })).toHaveProperty('disabled', true);
+    await act(async () => finish(['v2.0', 'file_name']));
+    expect(screen.getByRole('textbox', { name: '游戏版本' })).toHaveProperty('value', 'v2.0');
     fireEvent.change(screen.getByRole('textbox', { name: '游戏版本' }), {
       target: { value: 'Final / manual' },
     });
+    vi.mocked(api.chooseLaunchFile).mockResolvedValue('test.qsp');
+    fireEvent.click(screen.getByRole('button', { name: '浏览启动文件…' }));
+    await screen.findByText('QSP 主游戏文件：test.qsp');
+    fireEvent.click(screen.getByRole('button', { name: '恢复原启动文件' }));
+    expect(screen.getByText('启动文件：包装/new-v2.0.exe')).toBeTruthy();
     goLibrary();
     expect(screen.queryByText('启动文件：包装/new-v2.0.exe')).toBeNull();
     openScan();

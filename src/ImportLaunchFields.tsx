@@ -82,13 +82,13 @@ export function ImportLaunchFields({
                   const detected = original
                     ? candidate.engine
                     : await api.selectedLaunchEngine(source, file);
-                  change.engine =
-                    original && detected === 'Unknown' && existing ? existing.engine : detected;
-                  if (!choice.strategy_manual && (original || detected !== choice.engine)) {
-                    change.mtool_strategy = original
-                      ? automaticStrategy(detected, !!existing, candidate)
-                      : automaticStrategy(detected, false);
-                  }
+                  change.engine = detected;
+                  if (!choice.strategy_manual)
+                    change.mtool_strategy = automaticStrategy(
+                      detected,
+                      !!existing && (original || detected === 'Unknown'),
+                      original ? candidate : undefined,
+                    );
                 }
                 update(change);
               })
@@ -134,7 +134,7 @@ export function ImportLaunchFields({
         <details className="import-launch-update">
           <summary>更新启动配置</summary>
           <p className="muted">
-            {choice.engine === 'RPG Developer Bakin' && toolLaunch
+            {launch.engine === 'RPG Developer Bakin' && toolLaunch
               ? '优先推荐 Bakin 专用启动，其他配置默认继承旧版。'
               : '默认继承旧配置。新版目录或游戏位数改变时，可在此调整。'}
           </p>

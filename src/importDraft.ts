@@ -1,15 +1,14 @@
-import { suggestedMtoolStrategy } from './scan';
+import { suggestedMtoolStrategy, type VersionLookup } from './scan';
 import { qspConfig, qspLaunch, suggestedPlayer } from './qsp';
 import { launchArgumentsError, supportsLaunchArguments } from './launchArguments';
 import { appendTag, tagKey } from './tags';
 import type { Game, LibraryTag, ImportMatch, ImportSelection, ScanCandidate } from './types';
 
-export type ImportDraft = ImportSelection & {
-  tagInput?: string;
-  versionRequest?: symbol;
-  versionError?: string;
-  beforeQsp?: Pick<ImportSelection, 'executable' | 'mtool'>;
-};
+export type ImportDraft = ImportSelection &
+  VersionLookup & {
+    tagInput?: string;
+    beforeQsp?: Pick<ImportSelection, 'executable' | 'mtool'>;
+  };
 export const versionFile = (choice: ImportSelection) =>
   choice.external_player ? choice.external_player.game_file : choice.executable || null;
 
@@ -88,19 +87,16 @@ export function automaticStrategy(engine: string, linked: boolean, candidate?: S
 export function associate(
   draft: ImportDraft,
   id: string | null,
-  installed: Game | undefined,
   candidate?: ScanCandidate,
 ): ImportDraft {
   if (draft.existing_id === id) return id ? draft : { ...draft, new_override: true };
-  const inheritEngine =
-    !draft.engine_override &&
-    (candidate
-      ? candidate.engine === 'Unknown' && draft.executable === suggestedPlayer(candidate)
-      : draft.engine === 'Unknown');
   // Switching targets clears overrides tied to the previous installation.
   const switchingGames = !!draft.existing_id && !!id;
   const strategy_manual = !switchingGames && draft.strategy_manual;
-  const detectedEngine = draft.engine_override || inheritEngine ? 'Unknown' : draft.engine;
+  const engine =
+    !draft.engine_override && candidate && draft.executable === suggestedPlayer(candidate)
+      ? candidate.engine
+      : draft.engine;
   return {
     ...draft,
     ...inheritedLaunch,
@@ -118,11 +114,11 @@ export function associate(
     remember_association: !!id,
     saves_confirmed: false,
     preserve_saves: true,
-    engine: inheritEngine ? (installed?.engine ?? 'Unknown') : draft.engine,
+    engine,
     strategy_manual,
     mtool_strategy: strategy_manual
       ? draft.mtool_strategy
-      : automaticStrategy(detectedEngine, !!id, candidate),
+      : automaticStrategy(draft.engine_override ? 'Unknown' : engine, !!id, candidate),
   };
 }
 
@@ -130,6 +126,10 @@ export function importLaunch(draft: ImportSelection, installed?: Game) {
   const strategy = draft.mtool_strategy ?? installed?.mtool_strategy ?? 'INJECT';
   return {
     strategy,
+    engine:
+      !draft.engine_override && draft.engine === 'Unknown' && installed
+        ? installed.engine
+        : draft.engine,
     launchArguments: draft.launch_arguments ?? installed?.launch_arguments ?? '',
     workingDirectory:
       draft.mtool && strategy === 'BAKIN'
@@ -209,7 +209,9 @@ export function prepareSelection(
     return { selection, issue: '每个游戏最多关联 32 个标签，请移除多余的标签。' };
   if (next !== tags)
     selection.tag_changes = changeImportTags(draft, tags, next, candidate, installed);
-  const error = launchArgumentsError(importLaunch(draft, installed).launchArguments);
+  const launch = importLaunch(draft, installed);
+  selection.engine = launch.engine;
+  const error = launchArgumentsError(launch.launchArguments);
   const direct = supportsLaunchArguments(draft);
   if (!direct && error) delete selection.launch_arguments;
   return { selection, issue: versionRequest ? '正在识别启动文件版本…' : direct ? error : '' };

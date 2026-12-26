@@ -187,7 +187,7 @@ export function GameTags({ tags, ...source }: { tags: (LibraryTag | string)[] } 
   if (!tags.length) return null;
   const names = tags.map((tag) => (typeof tag === 'string' ? tag : tag.name));
   return (
-    <span className="game-tags" title={names.join(' · ')}>
+    <span className="game-tags" title={names.join(' · ')} data-count={names.length}>
       {names.slice(0, 2).map((name, index) => (
         <span className="game-tag" data-tone={tagTone(tags[index], source)} key={name}>
           {name}

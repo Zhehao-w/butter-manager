@@ -107,7 +107,7 @@ export function DeleteGameDialog({
     >
       {!report ? (
         <>
-          <p>游戏与关联存档移入回收站后，将移除库记录。</p>
+          <p>游戏与关联存档移入回收站后，将移除库记录和自定义图标。</p>
           {keptGame && (
             <p>
               <strong>删除：</strong>

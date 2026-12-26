@@ -1,4 +1,5 @@
 import { engineLabel } from './engines';
+import { GameMark, clearGameIcons } from './GameIcon';
 import { GameDetail } from './GameDetail';
 import { LaunchButton, launchBlockReason } from './LaunchButton';
 import { DiscardConfirmation } from './DiscardConfirmation';
@@ -14,16 +15,7 @@ import { mergeScanGame, mergeLibrary, sameLaunch } from './gameSync';
 import { useLibraryReorder } from './useLibraryReorder';
 import { useNotifications, NotificationToast } from './notifications';
 import { appIcon, sidebarCharacter } from './appearance';
-import {
-  Warnings,
-  Icon,
-  Modal,
-  GameMark,
-  PageHeader,
-  SearchField,
-  SortField,
-  QuickMenu,
-} from './ui';
+import { Warnings, Icon, Modal, PageHeader, SearchField, SortField, QuickMenu } from './ui';
 
 import {
   displayVersion,
@@ -1887,6 +1879,7 @@ export default function App() {
                 clearLibraryFilters();
                 setSelectionMode(false);
                 setImportPage(null);
+                clearGameIcons();
                 setLinkCandidate(null);
                 setSettings(report.settings);
                 setSelectedId(null);

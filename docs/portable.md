@@ -6,11 +6,11 @@ Windows Release 默认将应用资料放在 `butter-manager.exe` 旁的 `data/`�
 
 ## 安装、升级与迁移
 
-1.8.2 的主资产为 `butter-manager-v1.8.2-windows-x64-portable.zip` 和 `butter-manager-v1.8.2-windows-x64-portable.zip.sha256`；独立 `butter-manager.exe` 通过 Actions artifact 下载，不作为本版本 Release 附件。正式下载以 [Releases](https://github.com/Zhehao-w/butter-manager/releases) 中已发布的资产为准。
+1.9.0 的主资产为 `butter-manager-v1.9.0-windows-x64-portable.zip` 和 `butter-manager-v1.9.0-windows-x64-portable.zip.sha256`；独立 `butter-manager.exe` 通过 Actions artifact 下载，不作为本版本 Release 附件。正式下载以 [Releases](https://github.com/Zhehao-w/butter-manager/releases) 中已发布的资产为准。
 
 首次安装：下载 ZIP，解压到可写的专用目录，运行 EXE。ZIP 内只有 `butter-manager/butter-manager.exe`；首次运行自动建立 `data/`，不携带别人的数据库、导入记录、WebView2 资料、缓存或游戏存档。
 
-校验文件与 ZIP 同名，后缀为 `.zip.sha256`，内容为一行「SHA-256 摘要、两个空格、ZIP 文件名」。两个文件放在同一目录，可用 `sha256sum -c butter-manager-v1.8.2-windows-x64-portable.zip.sha256` 校验；Windows 也可用 `Get-FileHash -Algorithm SHA256` 比对摘要。1.2.x 等历史 Release 保留原来的 `SHA256SUMS.txt` 附件。
+校验文件与 ZIP 同名，后缀为 `.zip.sha256`，内容为一行「SHA-256 摘要、两个空格、ZIP 文件名」。两个文件放在同一目录，可用 `sha256sum -c butter-manager-v1.9.0-windows-x64-portable.zip.sha256` 校验；Windows 也可用 `Get-FileHash -Algorithm SHA256` 比对摘要。1.2.x 等历史 Release 保留原来的 `SHA256SUMS.txt` 附件。
 
 升级：关闭管理器，只用新版 EXE 替换旧 EXE，保留 `data/` 及其全部内容。不要把已有用户资料删除或换成空目录。旧数据库在事务中迁移。需要系统 [WebView2 Runtime](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)，不随 ZIP 携带多文件运行时。未签名 EXE 可能触发 [SmartScreen](https://learn.microsoft.com/en-us/windows/security/operating-system-security/virus-and-threat-protection/microsoft-defender-smartscreen/)，请核对官方来源和校验值。
 
@@ -35,10 +35,13 @@ butter-manager/
 └── data/
     ├── library.sqlite3（以及运行时的 -wal / -shm）
     ├── imports/
+    ├── icons/（自定义游戏图标，首次保存时建立）
     ├── caches/
     ├── logs/
     └── EBWebView/（WebView2 创建的用户数据，含 localStorage）
 ```
+
+`icons/` 保存按游戏 ID 命名的自定义 PNG 缩略图，迁移时与数据库一起保留。`caches/icons/` 只存自动识别结果，关闭管理器后可清理，下次显示时会重新生成。
 
 `caches/` 与 `logs/` 是 Tauri 对应目录 API 的位置，目前没有额外日志插件。WebView2 自己的缓存保存在其用户数据结构中。系统 WebView2 Runtime 本体、Windows 临时文件/崩溃报告等由系统管理，不能保证全部位于应用目录。
 

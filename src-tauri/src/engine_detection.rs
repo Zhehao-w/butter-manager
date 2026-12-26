@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const CONFIG_LIMIT: usize = 64 * 1024;
+pub(crate) const CONFIG_LIMIT: usize = 64 * 1024;
 const HTML_LIMIT: usize = 128 * 1024;
 const INDEX_LIMIT: usize = 1024 * 1024;
 const LAUNCHER_PREFIX_LIMIT: usize = 128 * 1024;
@@ -54,7 +54,7 @@ pub(crate) fn file(base: &Path, relative: &str) -> bool {
 fn dir(base: &Path, relative: &str) -> bool {
     local(base, relative).is_some_and(|p| p.is_dir())
 }
-fn bytes(base: &Path, relative: &str, limit: usize, prefix: bool) -> Option<Vec<u8>> {
+pub(crate) fn bytes(base: &Path, relative: &str, limit: usize, prefix: bool) -> Option<Vec<u8>> {
     let path = local(base, relative)?;
     let metadata = fs::metadata(&path).ok()?;
     if !metadata.is_file() || (!prefix && metadata.len() > limit as u64) {

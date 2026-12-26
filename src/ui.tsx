@@ -1,6 +1,5 @@
 import { useState, useId, useLayoutEffect, useRef } from 'react';
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from 'react';
-import type { Game } from './types';
 import libraryIcon from './assets/lucide/gamepad-2.svg';
 import scanIcon from './assets/lucide/folder-search.svg';
 import importIcon from './assets/lucide/download.svg';
@@ -338,14 +337,6 @@ export function engineTone(engine: string) {
     QSP: 'qsp',
   };
   return tones[engine] || 'unknown';
-}
-export function GameMark({ game, large = false }: { game: Game; large?: boolean }) {
-  const tone = engineTone(game.engine);
-  return (
-    <span className={`game-mark tone-${tone}${large ? ' large' : ''}`} aria-hidden="true">
-      <Icon name="library" size={large ? 50 : 23} />
-    </span>
-  );
 }
 export function CardTitle({
   icon,

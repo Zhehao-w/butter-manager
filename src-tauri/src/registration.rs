@@ -6,7 +6,7 @@ use std::path::Path;
 pub fn prepare(
     root: &Path,
     mut candidate: ScanCandidate,
-    selection: RegistrationSelection,
+    mut selection: RegistrationSelection,
 ) -> Result<RegistrationEntry> {
     let path = dunce::canonicalize(&candidate.install_path)?;
     if selection.install_path != candidate.install_path || path.parent() != Some(root) {
@@ -14,45 +14,55 @@ pub fn prepare(
             "候选目录已变化或不属于当前 Game Root".into(),
         ));
     }
-    if candidate.qsp.is_some() || selection.external_player.is_some() {
-        let config = selection
-            .external_player
-            .clone()
-            .or_else(|| crate::external_player::qsp_config(&candidate))
-            .unwrap();
+    let external_player = selection
+        .external_player
+        .take()
+        .or_else(|| crate::external_player::qsp_config(&candidate));
+    let (working_directory, version_file) = if let Some(config) = &external_player {
         if config.game_file.is_none() {
             return Err(Error::Validation(
                 "请选择 QSP 主游戏文件；多个候选不会自动选择".into(),
             ));
         }
-        crate::external_player::validate(&path, selection.executable.as_deref(), &config)?;
-        if selection.version.trim().is_empty() {
+        crate::external_player::validate(&path, selection.executable.as_deref(), config)?;
+        candidate.engine = "QSP".into();
+        (".".into(), config.game_file.as_deref())
+    } else {
+        (
+            prepare_direct(&path, &mut candidate, &selection)?,
+            selection.executable.as_deref(),
+        )
+    };
+    let (version, version_source) = if selection.version_override {
+        let value = selection.version.trim();
+        if value.is_empty() {
             return Err(Error::Validation("版本不能为空，可使用 Unknown".into()));
         }
-        candidate.engine = "QSP".into();
-        let (suggested_version, suggested_source) =
-            version::suggest(&candidate.suggested_title, config.game_file.as_deref());
-        let version_source =
-            if !selection.version_override && selection.version.trim() == suggested_version {
-                suggested_source
-            } else {
-                "manual".into()
-            };
-        return Ok(RegistrationEntry {
-            mtool_strategy: crate::domain::MToolStrategy::from_evidence(
-                &candidate,
-                selection.executable.as_deref(),
-            )
-            .unwrap_or_default(),
-            launch_arguments: String::new(),
-            candidate,
-            executable: selection.executable,
-            external_player: Some(config),
-            version: selection.version.trim().into(),
-            version_source,
-            working_directory: ".".into(),
-        });
-    }
+        (value.to_owned(), "manual".into())
+    } else {
+        version::suggest(&candidate.suggested_title, version_file)
+    };
+    Ok(RegistrationEntry {
+        mtool_strategy: crate::domain::MToolStrategy::from_evidence(
+            &candidate,
+            selection.executable.as_deref(),
+        )
+        .unwrap_or_default(),
+        launch_arguments: String::new(),
+        candidate,
+        executable: selection.executable,
+        external_player,
+        version,
+        version_source,
+        working_directory,
+    })
+}
+
+fn prepare_direct(
+    path: &Path,
+    candidate: &mut ScanCandidate,
+    selection: &RegistrationSelection,
+) -> Result<String> {
     let suggested_exe = candidate
         .executables
         .first()
@@ -71,11 +81,8 @@ pub fn prepare(
             "未完整分析的游戏请先手工选择启动文件".into(),
         ));
     }
-    if selection.version.trim().is_empty() {
-        return Err(Error::Validation("版本不能为空，可使用 Unknown".into()));
-    }
     if let Some(exe) = &selection.executable {
-        let file = paths::launch_file(&path, exe)?;
+        let file = paths::launch_file(path, exe)?;
         if !selection.exe_override {
             let original = candidate
                 .executables
@@ -99,34 +106,13 @@ pub fn prepare(
     // A manual executable choice may belong to another engine; do not transfer its sibling's signature.
     if selection.executable.as_deref() != suggested_exe {
         candidate.engine = match selection.executable.as_deref() {
-            Some(file) => crate::scanner::selected_engine(&path, file)?,
+            Some(file) => crate::scanner::selected_engine(path, file)?,
             None => "Unknown".into(),
         };
     }
     let working_directory = paths::executable_directory(selection.executable.as_deref())?;
-    paths::working_directory(&path, &working_directory)?;
-    let (suggested_version, suggested_source) =
-        version::suggest(&candidate.suggested_title, selection.executable.as_deref());
-    let version_source =
-        if !selection.version_override && selection.version.trim() == suggested_version {
-            suggested_source
-        } else {
-            "manual".into()
-        };
-    Ok(RegistrationEntry {
-        mtool_strategy: crate::domain::MToolStrategy::from_evidence(
-            &candidate,
-            selection.executable.as_deref(),
-        )
-        .unwrap_or_default(),
-        launch_arguments: String::new(),
-        candidate,
-        executable: selection.executable,
-        external_player: None,
-        version: selection.version.trim().into(),
-        version_source,
-        working_directory,
-    })
+    paths::working_directory(path, &working_directory)?;
+    Ok(working_directory)
 }
 
 #[cfg(test)]
@@ -269,19 +255,17 @@ mod tests {
             executable: Some(candidate.executables[0].relative_path.clone()),
             external_player: None,
             exe_override: false,
-            version: "v1.2.3".into(),
+            version: "v1.0".into(),
             version_override: false,
         };
         let prepared = prepare(&root, candidate.clone(), selection.clone()).unwrap();
         assert_eq!(prepared.working_directory, "包装");
+        assert_eq!(prepared.version, "v1.2.3");
         assert_eq!(prepared.version_source, "file_name");
         selection.version_override = true;
-        assert_eq!(
-            prepare(&root, candidate.clone(), selection.clone())
-                .unwrap()
-                .version_source,
-            "manual"
-        );
+        let manual = prepare(&root, candidate.clone(), selection.clone()).unwrap();
+        assert_eq!(manual.version, "v1.0");
+        assert_eq!(manual.version_source, "manual");
         std::fs::write(path.join("包装/main-v1.2.3.exe"), b"changed fixture").unwrap();
         assert!(prepare(&root, candidate.clone(), selection.clone()).is_err());
         selection.exe_override = true;

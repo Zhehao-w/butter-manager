@@ -218,7 +218,7 @@ export function ImportCandidateCard({
   const saveIssue = !!existing && !existing.save_paths.length && choice.preserve_saves !== false;
   const toolLaunch = !!choice.mtool;
   const launch = importLaunch(choice, existing);
-  const { strategy, launchArguments } = launch;
+  const { engine, strategy, launchArguments } = launch;
   const hasLaunchArguments = supportsLaunchArguments(choice) && !!launchArguments.trim();
   const invalidTarget = toolLaunch && launchFileKind(choice.executable) !== 'exe';
   const mtoolIssue = invalidTarget || (toolLaunch && !hasMtool);
@@ -226,7 +226,7 @@ export function ImportCandidateCard({
     ...(tags.length > 32 ? ['每个游戏最多关联 32 个标签，请移除多余的标签。'] : []),
     ...(associationIssue ? ['发现可能已有的游戏，请选择关联或明确按新游戏导入。'] : []),
     ...(saveIssue ? ['旧游戏未配置存档位置：请先在游戏详情添加位置，或选择使用新包存档。'] : []),
-    ...(toolLaunch && choice.engine === 'RPG Developer Bakin' && strategy !== 'BAKIN'
+    ...(toolLaunch && engine === 'RPG Developer Bakin' && strategy !== 'BAKIN'
       ? ['已识别 Bakin，建议在启动配置中选择「Bakin 专用启动」。']
       : []),
     ...(toolLaunch && !hasMtool ? ['请先配置公共 MTool，或取消公共 MTool 启动。'] : []),
@@ -249,7 +249,7 @@ export function ImportCandidateCard({
         {displayVersion(choice.version)}
       </span>
       <span>
-        <span className="muted">引擎</span> {choice.engine === 'Unknown' ? '待确认' : choice.engine}
+        <span className="muted">引擎</span> {engine === 'Unknown' ? '待确认' : engine}
       </span>
       <span title={choice.executable}>
         <span className="muted">{choice.external_player ? '播放器' : '启动文件'}</span>{' '}
@@ -393,7 +393,8 @@ export function ImportCandidateCard({
               版本
               <input
                 value={choice.version === 'Unknown' ? '' : choice.version}
-                placeholder="-"
+                aria-busy={!!choice.versionRequest}
+                placeholder={choice.versionRequest ? '识别中…' : '-'}
                 disabled={disabled}
                 onChange={(e) =>
                   update({
@@ -407,7 +408,7 @@ export function ImportCandidateCard({
               引擎
               <EngineSelect
                 label="引擎"
-                value={choice.engine}
+                value={engine}
                 disabled={disabled}
                 onChange={(engine) =>
                   update(

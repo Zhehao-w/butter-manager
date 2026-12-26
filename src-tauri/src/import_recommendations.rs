@@ -254,14 +254,18 @@ impl<'a> MatchIndex<'a> {
                 later_matches[position].push(&posting[index + 1..]);
             }
         }
+        // A pair can share many keys. Mark each right-hand game once per left-hand game.
+        let mut seen = vec![usize::MAX; self.games.len()];
         let mut pairs = Vec::new();
         for (left, incoming) in self.games.iter().enumerate() {
-            let positions: HashSet<_> = later_matches[left]
+            for &position in later_matches[left]
                 .iter()
                 .flat_map(|positions| positions.iter())
-                .copied()
-                .collect();
-            for position in positions {
+            {
+                if seen[position] == left {
+                    continue;
+                }
+                seen[position] = left;
                 if cancelled() {
                     return Err(crate::domain::Error::Validation("重复检查已取消".into()));
                 }

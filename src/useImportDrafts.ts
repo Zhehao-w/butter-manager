@@ -1,9 +1,9 @@
 import { useMemo, useRef, useState } from 'react';
-import { api } from './api';
+import { requestVersion } from './scan';
 import { associate, mergeCandidate, versionFile, type ImportDraft } from './importDraft';
-import type { Game, ImportMatch, ImportPlan, ScanCandidate } from './types';
+import type { ImportMatch, ImportPlan, ScanCandidate } from './types';
 
-export function useImportDrafts(gamesById: ReadonlyMap<string, Game>) {
+export function useImportDrafts() {
   const [candidates, setCandidates] = useState<ScanCandidate[]>([]);
   const [choices, setChoices] = useState<Record<string, ImportDraft>>({});
   const sourcesToConfirm = useRef(new Set<string>());
@@ -87,11 +87,7 @@ export function useImportDrafts(gamesById: ReadonlyMap<string, Game>) {
           !sourcesToConfirm.current.has(source) &&
           !next[source].existing_id
         )
-          next[source] = associate(
-            next[source],
-            suggestions[0].id,
-            gamesById.get(suggestions[0].id),
-          );
+          next[source] = associate(next[source], suggestions[0].id);
       return next;
     });
   }
@@ -107,23 +103,8 @@ export function useImportDrafts(gamesById: ReadonlyMap<string, Game>) {
       change = { ...change, versionRequest: undefined, versionError: undefined };
     if (!previous.version_manual && ('executable' in change || 'external_player' in change)) {
       const file = versionFile({ ...previous, ...change });
-      if (file !== versionFile(previous)) {
-        const request = Symbol();
-        change = { ...change, versionRequest: request, versionError: undefined };
-        const finish = (version: string, versionError?: string) =>
-          setChoices((current) => {
-            const choice = current[source];
-            if (choice?.versionRequest !== request || choice.version_manual) return current;
-            return {
-              ...current,
-              [source]: { ...choice, version, versionRequest: undefined, versionError },
-            };
-          });
-        void api
-          .suggestVersion(candidate.suggested_title, file)
-          .then(([version]) => finish(version))
-          .catch((reason) => finish('Unknown', String(reason)));
-      }
+      if (file !== versionFile(previous))
+        change = { ...change, ...requestVersion(candidate, file, setChoices) };
     }
     setChoices((current) => ({ ...current, [source]: { ...current[source], ...change } }));
   }
@@ -131,12 +112,7 @@ export function useImportDrafts(gamesById: ReadonlyMap<string, Game>) {
     sourcesToConfirm.current.delete(source);
     setChoices((current) => ({
       ...current,
-      [source]: associate(
-        current[source],
-        id,
-        gamesById.get(id ?? ''),
-        candidatesByPath.get(source),
-      ),
+      [source]: associate(current[source], id, candidatesByPath.get(source)),
     }));
   }
 

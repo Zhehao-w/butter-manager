@@ -30,7 +30,7 @@ import {
 import type { LibrarySort } from './library';
 import { activeJob, useJob } from './useJob';
 import { TaskBanner, TaskProgress } from './TaskBanner';
-import { scanResults, canSelectScanCandidate } from './scan';
+import { requestVersion, scanLaunch, scanResults, canSelectScanCandidate } from './scan';
 import type { ScanSort, ScanChoice } from './scan';
 import type {
   Game,
@@ -70,7 +70,6 @@ import {
   pruneTagFilters,
   matchesFilters,
 } from './gameStatus';
-import { qspConfig, suggestedPlayer } from './qsp';
 
 type Choice = ScanChoice;
 const LIBRARY_CARD_HEIGHT = 288;
@@ -312,8 +311,7 @@ export default function App() {
   const [analysisNotices, setAnalysisNotices] = useState<Record<string, string>>({});
   const [candidates, setCandidates] = useState<Record<string, ScanCandidate>>({});
   const [choices, setChoices] = useState<Record<string, Choice>>({});
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const autoSelected = useRef(new Set<string>());
+  const [scanChecks, setScanChecks] = useState<Record<string, boolean>>({});
   const [starting, setStarting] = useState(false);
   const { notice, setToast, setSaved, setError, dismiss } = useNotifications();
   useEffect(() => {
@@ -339,21 +337,6 @@ export default function App() {
     setCandidates((current) => {
       const next = { ...current };
       for (const candidate of changes) next[candidate.install_path] = candidate;
-      return next;
-    });
-    setSelected((current) => {
-      const next = new Set(current);
-      for (const candidate of changes) {
-        if (candidate.registered_id) next.delete(candidate.install_path);
-        else if (
-          candidate.status === 'ready' &&
-          (!candidate.qsp || !!qspConfig(candidate)?.game_file) &&
-          !autoSelected.current.has(candidate.install_path)
-        ) {
-          next.add(candidate.install_path);
-          autoSelected.current.add(candidate.install_path);
-        }
-      }
       return next;
     });
   }
@@ -465,7 +448,6 @@ export default function App() {
                     ]),
                   ),
                 );
-                setSelected((current) => new Set([...current].filter((path) => !ids.has(path))));
               }
             })
             .catch((reason) =>
@@ -555,7 +537,7 @@ export default function App() {
   }
   function acceptRelocated(saved: Game) {
     const old = gamesById.get(saved.id);
-    if (old) autoSelected.current.add(old.install_path);
+    if (old) setScanChecks((current) => ({ ...current, [old.install_path]: false }));
     refreshLibraryAfterMaintenance();
     setGames((current) => current.map((game) => (game.id === saved.id ? saved : game)));
     invalidateGames([saved.id]);
@@ -571,12 +553,6 @@ export default function App() {
         ]),
       ),
     );
-    setSelected(
-      (current) =>
-        new Set(
-          [...current].filter((path) => path !== saved.install_path && path !== old?.install_path),
-        ),
-    );
     void scanJob.refresh().catch((reason) => setError(String(reason)));
     void startLibraryCheck(true, [saved.id]);
   }
@@ -587,12 +563,7 @@ export default function App() {
     setToast('库记录已移除，游戏与存档文件保留。');
   }
   function forgetGame(id: string, removed?: Game) {
-    if (removed) {
-      autoSelected.current.add(removed.install_path);
-      setSelected(
-        (current) => new Set([...current].filter((path) => path !== removed.install_path)),
-      );
-    }
+    if (removed) setScanChecks((current) => ({ ...current, [removed.install_path]: false }));
     refreshLibraryAfterMaintenance();
     setGames((current) => current.filter((game) => game.id !== id));
     setSelectedId(null);
@@ -656,8 +627,7 @@ export default function App() {
       const id = await api.startScan();
       setCandidates({});
       setChoices({});
-      setSelected(new Set());
-      autoSelected.current.clear();
+      setScanChecks({});
       setScanSearch('');
       setScanUnregisteredOnly(false);
       setExpandedCandidates(new Set());
@@ -680,8 +650,7 @@ export default function App() {
         const choice = choices[path];
         return {
           install_path: path,
-          executable: choice?.exe === undefined ? suggestedPlayer(candidate) : choice.exe,
-          external_player: choice?.external_player ?? qspConfig(candidate),
+          ...scanLaunch(candidate, choice),
           exe_override: choice?.exe !== undefined,
           version: choice?.version ?? candidate.suggested_version,
           version_override: !!choice?.versionManual,
@@ -937,9 +906,21 @@ export default function App() {
       ),
     [preview, scanSearch, scanSort, choices, scanUnregisteredOnly],
   );
-  const visibleSelections = scanFiltered.filter((candidate) =>
-    selected.has(candidate.install_path),
-  ).length;
+  const selected = useMemo(() => {
+    const paths = new Set<string>();
+    for (const candidate of preview) {
+      const path = candidate.install_path;
+      if (
+        (scanChecks[path] ?? candidate.status === 'ready') &&
+        canSelectScanCandidate(candidate, choices[path])
+      )
+        paths.add(path);
+    }
+    return paths;
+  }, [preview, choices, scanChecks]);
+  const versionPending = Object.keys(choices).some(
+    (path) => selected.has(path) && choices[path].versionRequest,
+  );
   const scanSelectable = useMemo(
     () =>
       scanFiltered.filter((candidate) =>
@@ -947,9 +928,10 @@ export default function App() {
       ),
     [scanFiltered, choices],
   );
-  const scanAllSelected =
-    visibleSelections > 0 &&
-    scanSelectable.every((candidate) => selected.has(candidate.install_path));
+  const visibleSelections = scanSelectable.filter((candidate) =>
+    selected.has(candidate.install_path),
+  ).length;
+  const scanAllSelected = visibleSelections > 0 && visibleSelections === scanSelectable.length;
   const virtualScan = scanFiltered.length > 50;
   const scanItemKey = useMemo(
     () => (index: number) => scanFiltered[index].install_path,
@@ -1003,27 +985,15 @@ export default function App() {
     );
   }
   const staleRoot = !!scanJob.page && !!settings && scanJob.page.root !== settings.game_root;
-  function setChoice(path: string, choice: Choice) {
-    setChoices((current) => ({ ...current, [path]: { ...current[path], ...choice } }));
-    if ('exe' in choice) {
-      const config =
-        choice.external_player ?? choices[path]?.external_player ?? qspConfig(candidates[path]);
-      void api
-        .suggestVersion(
-          candidates[path].suggested_title,
-          config ? config.game_file : choice.exe || null,
-        )
-        .then(([version]) => {
-          setChoices((current) =>
-            current[path]?.exe === choice.exe &&
-            (current[path]?.external_player?.game_file ?? null) === (config?.game_file ?? null) &&
-            !current[path]?.versionManual
-              ? { ...current, [path]: { ...current[path], version } }
-              : current,
-          );
-        })
-        .catch((reason) => setError(String(reason)));
+  function setChoice(path: string, change: Choice) {
+    if (change.versionManual)
+      change = { ...change, versionRequest: undefined, versionError: undefined };
+    else if ('exe' in change && !choices[path]?.versionManual) {
+      const { executable, external_player } = scanLaunch(candidates[path], change);
+      const file = external_player ? external_player.game_file : executable;
+      change = { ...change, ...requestVersion(candidates[path], file, setChoices) };
     }
+    setChoices((current) => ({ ...current, [path]: { ...current[path], ...change } }));
   }
 
   const libraryEmpty = !games.length ? (
@@ -1618,7 +1588,7 @@ export default function App() {
                   </button>
                   <button
                     className="primary"
-                    disabled={taskActive || staleRoot || !selected.size}
+                    disabled={taskActive || staleRoot || !selected.size || versionPending}
                     onClick={() => void register()}
                   >
                     加入游戏库
@@ -1628,7 +1598,7 @@ export default function App() {
               <div className="library-toolbar organizer-toolbar">
                 <SearchField
                   label="搜索扫描结果"
-                  placeholder="搜索文件夹、路径、启动文件或版本"
+                  placeholder="搜索扫描结果"
                   value={scanSearch}
                   onChange={setScanSearch}
                 />
@@ -1670,17 +1640,12 @@ export default function App() {
                         ? '取消当前筛选结果的所有勾选'
                         : '选择当前筛选结果中所有可入库的游戏'
                     }
-                    disabled={
-                      taskActive || staleRoot || (!scanSelectable.length && !visibleSelections)
-                    }
+                    disabled={taskActive || staleRoot || !scanSelectable.length}
                     onClick={() =>
-                      setSelected((current) => {
-                        const next = new Set(current);
-                        if (scanAllSelected) {
-                          for (const candidate of scanFiltered) next.delete(candidate.install_path);
-                        } else {
-                          for (const candidate of scanSelectable) next.add(candidate.install_path);
-                        }
+                      setScanChecks((current) => {
+                        const next = { ...current };
+                        for (const candidate of scanSelectable)
+                          next[candidate.install_path] = !scanAllSelected;
                         return next;
                       })
                     }
@@ -1776,12 +1741,10 @@ export default function App() {
                         selected={selected.has(candidate.install_path)}
                         disabled={taskActive || staleRoot}
                         onToggle={(checked) =>
-                          setSelected((current) => {
-                            const next = new Set(current);
-                            if (checked) next.add(candidate.install_path);
-                            else next.delete(candidate.install_path);
-                            return next;
-                          })
+                          setScanChecks((current) => ({
+                            ...current,
+                            [candidate.install_path]: checked,
+                          }))
                         }
                         onChoice={(choice) => setChoice(candidate.install_path, choice)}
                         onDeep={() =>
@@ -1892,8 +1855,7 @@ export default function App() {
                 setAnalysisNotices({});
                 setCandidates({});
                 setChoices({});
-                setSelected(new Set());
-                autoSelected.current.clear();
+                setScanChecks({});
                 showPreview(false, true);
                 setScanSearch('');
                 setScanUnregisteredOnly(false);

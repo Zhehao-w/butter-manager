@@ -8,24 +8,22 @@ it('scopes manual removals to the current association and keeps package exclusio
   const game = makeGame({ tags: [{ id: 'manual', name: '全CG' }] });
   const d = initialSelection(c);
   d.tag_changes = changeImportTags(d, importTags(d, c).tags, [], c);
-  const linked = associate(d, game.id, game, c);
+  const linked = associate(d, game.id, c);
   expect(importTags(linked, c, game).tags).toEqual(game.tags);
   linked.tag_changes = changeImportTags(linked, game.tags, [], c, game);
   expect(importTags(linked, c, game).tags).toEqual([]);
   const other = { ...game, id: 'other' };
-  expect(importTags(associate(linked, other.id, other, c), c, other).tags).toEqual(game.tags);
+  expect(importTags(associate(linked, other.id, c), c, other).tags).toEqual(game.tags);
 });
 
 it('keeps typed launch arguments when confirming a new game or leaving an association', () => {
   const c = makeCandidate();
   const draft = { ...initialSelection(c), launch_arguments: '-dx11' };
-  expect(associate(draft, null, undefined, c)).toMatchObject({
+  expect(associate(draft, null, c)).toMatchObject({
     new_override: true,
     launch_arguments: '-dx11',
   });
-  expect(associate({ ...draft, existing_id: 'a' }, null, undefined, c).launch_arguments).toBe(
-    '-dx11',
-  );
+  expect(associate({ ...draft, existing_id: 'a' }, null, c).launch_arguments).toBe('-dx11');
 });
 
 it('undoing a new tag leaves no permanent exclusion', () => {

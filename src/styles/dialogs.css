@@ -102,7 +102,10 @@ fieldset {
 }
 .candidate-controls > .path {
   flex: 1;
-  min-width: 240px;
+  min-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .candidate-controls label {
   display: flex;
@@ -112,7 +115,7 @@ fieldset {
   color: var(--field-label);
 }
 .candidate-controls label input {
-  width: 145px;
+  width: clamp(100px, 12vw, 145px);
 }
 .override {
   margin-top: 12px;

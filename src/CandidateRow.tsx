@@ -3,9 +3,14 @@ import { GameTags } from './LibraryOrganization';
 import { api } from './api';
 import { LaunchBadge } from './gameStatus';
 import { displayVersion, launchFileKind, optional, versionInput } from './library';
-import { isQspFile, localQsp, qspConfig, suggestedPlayer } from './qsp';
+import { isQspFile, localQsp } from './qsp';
 import { QspConfiguration } from './QspConfiguration';
-import { canSelectScanCandidate, directoryTime, type ScanChoice as Choice } from './scan';
+import {
+  canSelectScanCandidate,
+  scanLaunch,
+  directoryTime,
+  type ScanChoice as Choice,
+} from './scan';
 import type { Game, ScanCandidate } from './types';
 import { BrowseButton } from './ui';
 
@@ -47,14 +52,9 @@ export function CandidateRow({
   onError: (error: string) => void;
 }) {
   const [choosing, setChoosing] = useState(false);
-  const exe = registeredGame
-    ? registeredGame.main_executable
-    : choice?.exe === undefined
-      ? suggestedPlayer(candidate)
-      : choice.exe;
-  const qsp = registeredGame
-    ? (registeredGame.external_player ?? null)
-    : (choice?.external_player ?? qspConfig(candidate));
+  const launch = scanLaunch(candidate, choice);
+  const exe = registeredGame ? registeredGame.main_executable : launch.executable;
+  const qsp = registeredGame ? registeredGame.external_player : launch.external_player;
   const title = candidate.folder_tags?.title ?? candidate.suggested_title;
   const canSelect = canSelectScanCandidate(candidate, choice);
   return (
@@ -63,7 +63,7 @@ export function CandidateRow({
         <label className="check">
           <input
             type="checkbox"
-            disabled={disabled || !!candidate.registered_id || !canSelect}
+            disabled={disabled || !canSelect}
             checked={selected}
             onChange={(event) => onToggle(event.target.checked)}
           />
@@ -75,9 +75,18 @@ export function CandidateRow({
             />
           )}
         </label>
-        <span className="muted">
-          {candidate.registered_id ? '已入库' : statusText[candidate.status]}
-        </span>
+        {!candidate.registered_id && canLink && (
+          <button className="link-record-button" disabled={disabled} onClick={onLink}>
+            关联已有游戏…
+          </button>
+        )}
+        {candidate.status === 'ready' && !candidate.registered_id && !canSelect ? (
+          <span className="path-status">{qsp ? '待选主文件' : '待选启动文件'}</span>
+        ) : (
+          <span className="muted">
+            {candidate.registered_id ? '已入库' : statusText[candidate.status]}
+          </span>
+        )}
       </div>
       <div className="candidate-controls">
         {!qsp &&
@@ -85,7 +94,7 @@ export function CandidateRow({
             (!candidate.registered_id &&
               candidate.mtool_detected &&
               launchFileKind(exe) === 'exe')) && <LaunchBadge label="公共 MTool" />}
-        <span className="path" title={candidate.install_path}>
+        <span className="path" title={qsp?.game_file || exe || undefined}>
           {qsp
             ? `QSP 主游戏文件：${qsp.game_file || '未选择'}`
             : exe
@@ -94,11 +103,27 @@ export function CandidateRow({
                 ? '启动文件未配置，请在游戏详情中设置'
                 : candidate.status === 'pending'
                   ? '等待分析…'
-                  : '请选择启动文件'}
+                  : candidate.executables.length > 1
+                    ? '多个候选，请选择启动文件'
+                    : '请选择启动文件'}
         </span>
         {!candidate.registered_id && !qsp && (
-          <button disabled={disabled} onClick={() => onExpanded(!expanded)}>
-            更改启动文件
+          <button
+            disabled={disabled}
+            aria-expanded={expanded}
+            onClick={() => onExpanded(!expanded)}
+          >
+            {expanded ? '收起选项' : '更改启动文件'}
+          </button>
+        )}
+        {!candidate.registered_id && qsp && !candidate.qsp && (
+          <button
+            disabled={disabled}
+            onClick={() =>
+              onChoice({ exe: choice?.beforeQsp, external_player: null, beforeQsp: undefined })
+            }
+          >
+            恢复原启动文件
           </button>
         )}
         {candidate.registered_id ? (
@@ -111,8 +136,9 @@ export function CandidateRow({
             版本
             <input
               aria-label={`${title}版本`}
-              disabled={disabled || !!candidate.registered_id}
-              placeholder="-"
+              disabled={disabled}
+              aria-busy={!!choice?.versionRequest}
+              placeholder={choice?.versionRequest ? '识别中…' : '-'}
               value={versionInput(choice?.version ?? candidate.suggested_version)}
               onChange={(event) =>
                 onChoice({ version: event.target.value || 'Unknown', versionManual: true })
@@ -121,6 +147,11 @@ export function CandidateRow({
           </label>
         )}
       </div>
+      {choice?.versionError && !candidate.registered_id && (
+        <p className="error" role="alert">
+          版本识别失败，可手动填写。{choice.versionError}
+        </p>
+      )}
       <div className="candidate-meta">
         <span className="path" title={candidate.install_path}>
           {candidate.install_path}
@@ -131,11 +162,6 @@ export function CandidateRow({
         <p className="detected-saves">
           识别存档：{candidate.save_paths.map((path) => path.replace('<GAME>/', '')).join('、')}
         </p>
-      )}
-      {!candidate.registered_id && canLink && (
-        <button className="link-record-button" disabled={disabled} onClick={onLink}>
-          关联已有游戏…
-        </button>
       )}
       {qsp && !candidate.registered_id && (
         <QspConfiguration
@@ -156,7 +182,9 @@ export function CandidateRow({
             value={exe || ''}
             onChange={(event) => onChoice({ exe: optional(event.target.value) })}
           >
-            <option value="">留待配置</option>
+            <option value="">
+              {candidate.executables.length > 1 ? '请选择启动文件' : '留待配置'}
+            </option>
             {exe && !candidate.executables.some((e) => e.relative_path === exe) && (
               <option value={exe}>{exe}</option>
             )}
@@ -177,7 +205,8 @@ export function CandidateRow({
                     onChoice(
                       isQspFile(value)
                         ? {
-                            exe: candidate.qsp?.recommended_player || null,
+                            exe: null,
+                            beforeQsp: choice?.exe,
                             external_player: localQsp(value),
                           }
                         : { exe: value },

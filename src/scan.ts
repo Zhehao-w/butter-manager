@@ -1,3 +1,5 @@
+import type { Dispatch, SetStateAction } from 'react';
+import { api } from './api';
 import { pathKey } from './paths';
 import type { ScanCandidate, ExternalPlayer, MToolStrategy } from './types';
 import { qspConfig, suggestedPlayer } from './qsp';
@@ -9,24 +11,60 @@ export type ScanSort =
   | 'name-desc'
   | 'modified-desc'
   | 'modified-asc';
-export type ScanChoice = {
+export type VersionLookup = {
+  versionRequest?: symbol;
+  versionError?: string;
+};
+
+// Only the latest file selection may update the version. Manual input clears the request.
+export function requestVersion<T extends VersionLookup>(
+  candidate: ScanCandidate,
+  file: string | null,
+  setChoices: Dispatch<SetStateAction<Record<string, T>>>,
+) {
+  const path = candidate.install_path;
+  const versionRequest = Symbol();
+  function finish(version: string, versionError?: string) {
+    setChoices((current) =>
+      current[path]?.versionRequest === versionRequest
+        ? {
+            ...current,
+            [path]: { ...current[path], version, versionRequest: undefined, versionError },
+          }
+        : current,
+    );
+  }
+  void api
+    .suggestVersion(candidate.suggested_title, file)
+    .then(([version]) => finish(version))
+    .catch((reason) => finish('Unknown', String(reason)));
+  return { version: 'Unknown', versionRequest, versionError: undefined };
+}
+
+export type ScanChoice = VersionLookup & {
   exe?: string | null;
   external_player?: ExternalPlayer | null;
   version?: string;
   versionManual?: boolean;
+  beforeQsp?: string | null;
 };
 const collator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
+export function scanLaunch(candidate: ScanCandidate, choice?: ScanChoice) {
+  return {
+    executable: choice?.exe === undefined ? suggestedPlayer(candidate) : choice.exe,
+    external_player: choice?.external_player ?? qspConfig(candidate),
+  };
+}
+
 export function canSelectScanCandidate(candidate: ScanCandidate, choice?: ScanChoice): boolean {
   if (candidate.registered_id) return false;
-  const exe = choice?.exe === undefined ? suggestedPlayer(candidate) : choice.exe;
-  const qsp = choice?.external_player ?? qspConfig(candidate);
-  if (!qsp && !exe && candidate.executables.length > 1) return false;
+  const { executable, external_player } = scanLaunch(candidate, choice);
+  if (external_player) return !!external_player.game_file;
+  if (!executable && candidate.executables.length > 1) return false;
   return (
-    (candidate.status === 'ready' ||
-      (candidate.status === 'incomplete' && !!exe) ||
-      !!choice?.exe ||
-      !!qsp?.game_file) &&
-    (!qsp || !!qsp.game_file)
+    candidate.status === 'ready' ||
+    (candidate.status === 'incomplete' && !!executable) ||
+    !!choice?.exe
   );
 }
 export const folderName = (path: string) =>
@@ -50,7 +88,7 @@ export function scanResults(
         candidate.folder_tags?.title,
         candidate.install_path,
         candidate.engine,
-        choice?.exe ?? suggestedPlayer(candidate) ?? '',
+        scanLaunch(candidate, choice).executable ?? '',
         choice?.external_player?.game_file ?? candidate.qsp?.game_files.join('\n') ?? '',
         choice?.version ?? candidate.suggested_version,
       ]

@@ -1,8 +1,8 @@
 //! Read only the selected game's launcher and well-known icon locations.
 use crate::{
     domain::{Error, Game, Result},
-    engine_detection::{bytes, local, CONFIG_LIMIT},
-    paths, scanner,
+    engine_detection::{bounded_text, bytes, local, CONFIG_LIMIT},
+    paths,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
 use image::{ImageFormat, ImageReader, Limits, RgbaImage};
@@ -95,16 +95,8 @@ fn directory(data: &Path, folder: &str) -> Result<PathBuf> {
     let mut path = data.to_owned();
     for part in folder.split('/') {
         path.push(part);
-        if !path.try_exists()? {
-            match fs::create_dir(&path) {
-                Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(e.into()),
-                _ => {}
-            }
-        }
-        let meta = fs::symlink_metadata(&path)?;
-        if !meta.is_dir() || scanner::is_link(&meta) {
-            return Err(Error::Validation("图标目录不可用".into()));
-        }
+        fs::create_dir_all(&path)?;
+        crate::data_directory::ordinary(&path, true)?;
     }
     Ok(path)
 }
@@ -199,13 +191,18 @@ fn automatic(data: &Path, game: &Game, id: &str) -> Option<Icon> {
                 let manifest = dir.join("package.json");
                 if let Some(icon) = manifest
                     .to_str()
-                    .and_then(|name| bytes(root, name, CONFIG_LIMIT, false))
-                    .and_then(|v| serde_json::from_slice::<serde_json::Value>(&v).ok())
-                    .and_then(|p| paths::relative_path(p.pointer("/window/icon")?.as_str()?).ok())
+                    .and_then(|name| bounded_text(root, name, CONFIG_LIMIT))
+                    .and_then(|v| serde_json::from_str::<serde_json::Value>(&v).ok())
+                    .and_then(|p| {
+                        let icon = p.pointer("/window/icon")?.as_str()?.replace('\\', "/");
+                        paths::relative_path(icon.trim_start_matches("./")).ok()
+                    })
                 {
                     candidates.push((dir.join(icon), false));
                 }
             }
+        }
+        for base in &bases {
             for name in ["www/icon/icon.png", "icon/icon.png", "icon.png", "icon.ico"] {
                 candidates.push((base.join(name), false));
             }
@@ -236,10 +233,8 @@ fn automatic(data: &Path, game: &Game, id: &str) -> Option<Icon> {
             continue;
         }
         let stamp = Sha256::digest(format!(
-            "{}|{}|{}|{}|{}|{:?}",
-            game.updated_at,
+            "{}|{}|{}|{:?}",
             game.current_version,
-            game.engine,
             path.display(),
             meta.len(),
             meta.modified().ok()
@@ -399,8 +394,8 @@ mod tests {
         let picture = |n| encode(RgbaImage::from_pixel(32, 16, Rgba([n, 10, 20, 255]))).unwrap();
         fs::write(base.join("icon/icon.png"), picture(10)).unwrap();
         fs::write(base.join("logo.png"), picture(30)).unwrap();
-        let manifest = base.join("package.json");
-        fs::write(&manifest, r#"{"window":{"icon":"logo.png"}}"#).unwrap();
+        let manifest = root.join("package.json");
+        fs::write(&manifest, r#"{"window":{"icon":"./包装/www/logo.png"}}"#).unwrap();
         let original = read(&data, &game, false).unwrap();
         let png = STANDARD
             .decode(original.url.strip_prefix(PREFIX).unwrap())
@@ -410,7 +405,7 @@ mod tests {
         assert_eq!(image.get_pixel(0, 0)[3], 0);
         assert_eq!(original.url, choose(&base.join("logo.png")).unwrap().url);
         assert_eq!(read(&data, &game, false).unwrap().url, original.url);
-        fs::write(&manifest, r#"{"window":{"icon":"../../../escape.png"}}"#).unwrap();
+        fs::write(&manifest, r#"{"window":{"icon":"../escape.png"}}"#).unwrap();
         fs::write(tmp.path().join("escape.png"), picture(50)).unwrap();
         let default = read(&data, &game, false).unwrap();
         assert_eq!(
@@ -440,23 +435,15 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let data = tmp.path();
         let game = fixture_game(data);
-        let custom = choose(
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("icons/icon.png")
-                .as_path(),
-        )
-        .unwrap();
+        let image = Path::new(env!("CARGO_MANIFEST_DIR")).join("icons/icon.png");
+        let custom = choose(&image).unwrap();
         save(data, &game.id, Some(&custom.url)).unwrap();
         let unrelated = data.join("icons/other.png");
         fs::write(&unrelated, b"other").unwrap();
         clear(data);
         assert!(unrelated.exists());
         #[cfg(unix)]
-        std::os::unix::fs::symlink(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("icons/icon.png"),
-            data.join("icon.png"),
-        )
-        .unwrap();
+        std::os::unix::fs::symlink(image, data.join("icon.png")).unwrap();
         assert!(read(data, &game, false).is_none());
     }
 

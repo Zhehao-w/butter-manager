@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { type Ref, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api, type GameIcon } from './api';
 import type { Game } from './types';
@@ -54,11 +54,11 @@ function useGameIcon(game: Game) {
     game.updated_at,
   ]);
   const ref = useRef<HTMLSpanElement>(null);
-  const [current, setCurrent] = useState<{ key: string; icon: GameIcon | null }>();
+  const [current, setCurrent] = useState<{ id: string; icon: GameIcon | null }>();
   const id = game.id;
   useEffect(() => {
     const element = ref.current!;
-    const update: Listener = (icon) => setCurrent({ key, icon });
+    const update: Listener = (icon) => setCurrent({ id, icon });
     if (typeof IntersectionObserver === 'undefined') return;
     function unsubscribe() {
       const subscribers = listeners.get(key);
@@ -97,28 +97,35 @@ function useGameIcon(game: Game) {
       }
     };
   }, [key, id]);
-  return { ref, key, icon: current?.key === key ? current.icon : memory.get(key) };
+  // Keep this game's image in place while a saved edit refreshes its metadata.
+  const icon = memory.has(key) ? memory.get(key) : current?.id === id ? current.icon : undefined;
+  return { ref, key, icon };
 }
 
-function contents(icon: GameIcon | null | undefined, large: boolean) {
-  return icon ? (
-    <img src={icon.url} alt="" draggable={false} />
-  ) : (
-    <Icon name="library" size={large ? 50 : 23} />
-  );
-}
-
-export function GameMark({ game, large = false }: { game: Game; large?: boolean }) {
-  const { ref, icon } = useGameIcon(game);
+function mark(
+  game: Game,
+  icon: GameIcon | null | undefined,
+  large: boolean,
+  ref?: Ref<HTMLSpanElement>,
+) {
   return (
     <span
       ref={ref}
       className={`game-mark tone-${engineTone(game.engine)}${large ? ' large' : ''}${icon ? ' has-icon' : ''}`}
       aria-hidden="true"
     >
-      {contents(icon, large)}
+      {icon ? (
+        <img src={icon.url} alt="" draggable={false} />
+      ) : (
+        <Icon name="library" size={large ? 50 : 23} />
+      )}
     </span>
   );
+}
+
+export function GameMark({ game, large = false }: { game: Game; large?: boolean }) {
+  const { ref, icon } = useGameIcon(game);
+  return mark(game, icon, large, ref);
 }
 
 const descriptions = {
@@ -150,7 +157,6 @@ export function GameIconButton({ game, onSaved }: { game: Game; onSaved: () => v
       setBusy(false);
     }
   }
-  const tone = 'tone-' + engineTone(game.engine);
   return (
     <>
       <button
@@ -160,10 +166,8 @@ export function GameIconButton({ game, onSaved }: { game: Game; onSaved: () => v
         title="更换游戏图标"
         onClick={() => setOpen(true)}
       >
-        <span ref={ref} className={`game-mark large ${tone}${icon ? ' has-icon' : ''}`}>
-          {contents(icon, true)}
-        </span>
-        <span className="game-icon-caption">更换图标</span>
+        {mark(game, icon, true, ref)}
+        更换图标
       </button>
       {open &&
         createPortal(
@@ -206,9 +210,7 @@ export function GameIconButton({ game, onSaved }: { game: Game; onSaved: () => v
             }
           >
             <div className="game-icon-options">
-              <span className={`game-mark large ${tone}${preview ? ' has-icon' : ''}`}>
-                {contents(preview, true)}
-              </span>
+              {mark(game, preview, true)}
               <strong>
                 {preview
                   ? descriptions[preview.source]
@@ -235,6 +237,7 @@ export function GameIconButton({ game, onSaved }: { game: Game; onSaved: () => v
                   disabled={busy || preview?.source !== 'custom'}
                   onClick={() => void run(async () => setDraft(await api.gameIcon(game.id, true)))}
                 >
+                  <Icon name="update" size={16} />
                   恢复默认
                 </button>
               </div>

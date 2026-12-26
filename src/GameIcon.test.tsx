@@ -83,6 +83,7 @@ it('keeps the list unchanged until save, restores the default and refreshes afte
   expect(api.saveGameIcon).toHaveBeenLastCalledWith(game.id, null);
   expect(saved).toHaveBeenCalledTimes(2);
   rerender(<GameMark game={{ ...game, current_version: 'v2' }} />);
+  expect(container.querySelector('img')?.src).toBe(auto.url);
   visible([container.querySelector('.game-mark')!]);
   await waitFor(() => expect(api.gameIcon).toHaveBeenCalledTimes(3));
 });

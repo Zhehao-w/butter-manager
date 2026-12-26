@@ -12,7 +12,7 @@ fn invalid(message: impl Into<String>) -> Error {
     Error::Validation(message.into())
 }
 
-fn ordinary(path: &Path, directory: bool) -> Result<()> {
+pub(crate) fn ordinary(path: &Path, directory: bool) -> Result<()> {
     let metadata = fs::symlink_metadata(path)?;
     if crate::scanner::is_link(&metadata)
         || if directory {

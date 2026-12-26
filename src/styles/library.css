@@ -80,6 +80,8 @@
   line-height: 18px;
 }
 .library-game-cell .game-identity-text {
+  flex: 1;
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -94,20 +96,23 @@
 }
 .library-game-cell .game-identity {
   flex: 1;
-  container-type: inline-size;
-}
-@container (max-width: 205px) {
-  .library-game-cell .game-mark {
-    display: none;
-  }
+  gap: 8px;
 }
 .library-version {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.library-game-cell .game-identity-text {
-  flex: 1;
+@container (max-width: 165px) {
+  .game-status-line .game-tags:not([data-count='1']) > .game-tag {
+    display: none;
+  }
+  .game-status-line .game-tags:not([data-count='1'])::before {
+    content: attr(data-count) ' 个标签';
+    font-size: 11px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+  }
 }
 .library-table .library-activity-cell {
   flex-direction: column;

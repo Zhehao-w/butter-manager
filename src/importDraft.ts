@@ -79,8 +79,15 @@ export function importQsp(
   };
 }
 
-export function automaticStrategy(engine: string, linked: boolean, candidate?: ScanCandidate) {
+export function automaticStrategy(
+  engine: string,
+  linked: boolean,
+  candidate: ScanCandidate | undefined,
+  file: string,
+) {
   if (engine === 'RPG Developer Bakin') return 'BAKIN';
+  if (candidate && file !== suggestedPlayer(candidate))
+    return linked && engine === 'Unknown' ? undefined : 'INJECT';
   return linked ? undefined : suggestedMtoolStrategy(candidate);
 }
 
@@ -118,7 +125,12 @@ export function associate(
     strategy_manual,
     mtool_strategy: strategy_manual
       ? draft.mtool_strategy
-      : automaticStrategy(draft.engine_override ? 'Unknown' : engine, !!id, candidate),
+      : automaticStrategy(
+          draft.engine_override ? 'Unknown' : engine,
+          !!id,
+          candidate,
+          draft.executable,
+        ),
   };
 }
 

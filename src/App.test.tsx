@@ -2963,6 +2963,12 @@ describe('iteration interactions', () => {
     vi.mocked(api.play).mockResolvedValue({ ...game, play_status: 'PLAYING' });
     const modal = await openDetail();
     showDetailTab('启动配置');
+    const file = within(modal).getByRole('textbox', {
+      name: /启动文件（相对游戏目录）/,
+    }) as HTMLInputElement;
+    fireEvent.change(file, { target: { value: 'My ' } });
+    fireEvent.change(file, { target: { value: file.value + 'Game.exe' } });
+    fireEvent.blur(file);
     const input = within(modal).getByRole('textbox', { name: '启动参数' });
     expect(input.getAttribute('placeholder')).toBe('-dx11');
     fireEvent.change(input, { target: { value: '-dx11 --profile "my saves"' } });
@@ -2970,7 +2976,10 @@ describe('iteration interactions', () => {
     await waitFor(() =>
       expect(api.play).toHaveBeenCalledWith(
         game.id,
-        expect.objectContaining({ launch_arguments: '-dx11 --profile "my saves"' }),
+        expect.objectContaining({
+          main_executable: 'My Game.exe',
+          launch_arguments: '-dx11 --profile "my saves"',
+        }),
       ),
     );
     const tab = within(modal).getByRole('tab', { name: '启动配置' });
@@ -2980,7 +2989,10 @@ describe('iteration interactions', () => {
     fireEvent.click(within(modal).getByRole('button', { name: '保存资料' }));
     await waitFor(() =>
       expect(api.saveGame).toHaveBeenCalledWith(
-        expect.objectContaining({ launch_arguments: '-dx11 --profile "my saves"' }),
+        expect.objectContaining({
+          main_executable: 'My Game.exe',
+          launch_arguments: '-dx11 --profile "my saves"',
+        }),
       ),
     );
     await waitForEnabledButton('启动', within(modal));

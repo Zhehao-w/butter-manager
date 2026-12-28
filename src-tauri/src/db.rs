@@ -725,16 +725,24 @@ impl Database {
                 continue;
             }
             let root = Path::new(&game.install_path);
-            let bakin = candidate.engine == "RPG Developer Bakin";
+            // Engine evidence belongs to the ranked launcher, not its siblings.
+            let same_target = game.game_executable().is_none_or(|saved| {
+                candidate.executables.first().is_some_and(|exe| {
+                    exe.relative_path
+                        .replace('\\', "/")
+                        .eq_ignore_ascii_case(&saved.replace('\\', "/"))
+                })
+            });
+            let bakin = same_target && candidate.engine == "RPG Developer Bakin";
             let mut changed = Self::sync_folder_metadata(&tx, &game, candidate)?;
-            // Unknown can always be filled. Refresh known engines only for verified upgrades.
+            // Refresh known engines only for verified upgrades.
             let verified_qsp = candidate.engine == "QSP"
                 && candidate.qsp.as_ref().is_some_and(|q| {
                     q.game_files
                         .iter()
                         .any(|f| contained_file(root, f, "qsp").is_ok())
                 });
-            if game.engine != candidate.engine && candidate.engine != "Unknown"
+            if same_target && game.engine != candidate.engine && candidate.engine != "Unknown"
                 && (game.engine == "Unknown" || bakin || verified_qsp)
                 && tx.execute(
                     "UPDATE games SET engine=?2,engine_source='detected' WHERE id=?1 AND (engine='Unknown' OR engine_source!='manual')",
@@ -743,7 +751,8 @@ impl Database {
                 game.engine.clone_from(&candidate.engine);
                 changed = true;
             }
-            if candidate.mtool_detected
+            if same_target
+                && candidate.mtool_detected
                 && candidate.qsp.is_none()
                 && !manual.contains(id)
                 && game.launch_type == "DIRECT"

@@ -1034,7 +1034,17 @@ fn analyze_inner<'a>(
         &candidate.suggested_title,
         preferred_executable.or(executable),
     );
-    if !qsp_files.is_empty() {
+    // A sidecar QSP file is weaker evidence than a recognized game launcher.
+    if !qsp_files.is_empty()
+        && candidate.engine != "Unknown"
+        && preferred_executable
+            .or(executable)
+            .is_some_and(|file| qsp_player_rank(file) < QSP_PLAYER)
+    {
+        candidate
+            .warnings
+            .push("另有 .qsp 文件，如需使用请手动选择启动文件".into());
+    } else if !qsp_files.is_empty() {
         (candidate.suggested_version, candidate.version_source) = crate::version::suggest(
             &candidate.suggested_title,
             if qsp_files.len() == 1 {
@@ -1125,6 +1135,7 @@ fn analyze_inner<'a>(
     Ok((candidate, preferred_executable))
 }
 
+const QSP_PLAYER: i32 = 100;
 fn qsp_player_rank(file: &str) -> i32 {
     let name = Path::new(file)
         .file_stem()
@@ -1132,7 +1143,7 @@ fn qsp_player_rank(file: &str) -> i32 {
         .to_string_lossy()
         .to_lowercase();
     if name.contains("qsp") || name.contains("questnavigator") || name.contains("questplayer") {
-        100
+        QSP_PLAYER
     } else if name.contains("player") || name.contains("播放器") || name.contains("プレイヤー")
     {
         50

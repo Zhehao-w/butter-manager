@@ -120,6 +120,46 @@ mod tests {
     use super::*;
     use crate::scanner;
     #[test]
+    fn mixed_folder_keeps_the_detected_game_and_respects_a_different_exe_on_rescan() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(temp.path()).unwrap();
+        let game = root.join("Game");
+        std::fs::create_dir_all(game.join("www/js")).unwrap();
+        std::fs::create_dir(game.join("Bonus")).unwrap();
+        for file in [
+            "Game.exe",
+            "www/js/rpg_core.js",
+            "bonus.qsp",
+            "Bonus/Other.exe",
+        ] {
+            std::fs::write(game.join(file), b"fixture").unwrap();
+        }
+        let mut scan = scanner::analyze_quick_controlled(&game, &|| false, &|_| {}).unwrap();
+        let mut choice = RegistrationSelection {
+            install_path: scan.install_path.clone(),
+            executable: Some("Game.exe".into()),
+            external_player: None,
+            exe_override: false,
+            version: "Unknown".into(),
+            version_override: false,
+        };
+        let default = prepare(&root, scan.clone(), choice.clone()).unwrap();
+        assert_eq!(default.candidate.engine, "RPG Maker MV");
+        assert!(default.external_player.is_none());
+        choice.executable = Some("Bonus/Other.exe".into());
+        choice.exe_override = true;
+        let entry = prepare(&root, scan.clone(), choice).unwrap();
+        assert_eq!(entry.candidate.engine, "Unknown");
+        let mut db = crate::db::Database::open(&root.join("test.db")).unwrap();
+        let id = db
+            .register_entries(&[entry], &|| false, &|_, _| {})
+            .unwrap()
+            .remove(0);
+        scan.registered_id = Some(id.clone());
+        db.sync_scan_metadata(&[scan]).unwrap();
+        assert_eq!(db.game(&id).unwrap().engine, "Unknown");
+    }
+    #[test]
     fn incomplete_scan_registers_captured_launcher_without_bypassing_validation() {
         let temp = tempfile::tempdir().unwrap();
         let root = dunce::canonicalize(temp.path()).unwrap();

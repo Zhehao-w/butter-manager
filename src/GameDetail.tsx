@@ -384,7 +384,7 @@ export function GameDetail({
     }));
     setMessage('已填入推荐配置，请检查后保存资料。');
   }
-  function chooseAnalyzedExecutable(executable: string) {
+  function setLaunchFile(executable: string | null) {
     setDraft((current) => ({
       ...current,
       main_executable: executable,
@@ -922,16 +922,14 @@ export function GameDetail({
                       onBlur={(event) => {
                         const file = optional(event.target.value);
                         if (file && isQspFile(file)) selectQsp(file, beforeTyping.current ?? draft);
-                        else if (file && launchFileKind(file) !== 'exe')
-                          field('launch_type', 'DIRECT');
+                        else {
+                          if (file !== draft.main_executable) setLaunchFile(file);
+                          if (file && launchFileKind(file) !== 'exe')
+                            field('launch_type', 'DIRECT');
+                        }
                       }}
                       value={draft.main_executable || ''}
-                      onChange={(event) => {
-                        const exe = optional(event.target.value);
-                        field('main_executable', exe);
-                        if (draft.launch_type === 'MTOOL') field('mtool_target_exe', exe);
-                        else field('working_directory', launchFileParent(exe));
-                      }}
+                      onChange={(event) => setLaunchFile(event.target.value || null)}
                       browseLabel="浏览启动文件…"
                       onBrowse={() =>
                         void run(async () => {
@@ -941,9 +939,7 @@ export function GameDetail({
                               selectQsp(exe);
                               return;
                             }
-                            field('main_executable', exe);
-                            if (draft.launch_type === 'MTOOL') field('mtool_target_exe', exe);
-                            else field('working_directory', launchFileParent(exe));
+                            setLaunchFile(exe);
                             if (launchFileKind(exe) !== 'exe') {
                               field('launch_type', 'DIRECT');
                               field('working_directory', launchFileParent(exe));
@@ -1027,7 +1023,7 @@ export function GameDetail({
                             aria-label={`选用启动文件 ${exe.relative_path}`}
                             aria-pressed={draft.main_executable === exe.relative_path}
                             disabled={busy || launching || analyzing}
-                            onClick={() => chooseAnalyzedExecutable(exe.relative_path)}
+                            onClick={() => setLaunchFile(exe.relative_path)}
                           >
                             <Icon
                               name={draft.main_executable === exe.relative_path ? 'check' : 'play'}

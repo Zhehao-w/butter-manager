@@ -2089,14 +2089,21 @@ it('inherits Bakin for unidentified EXEs and switches to injection for a detecte
     .mockResolvedValueOnce('Unknown');
   renderNewImport({ games: [old], settings: { ...settings, mtool_root: 'Shared' } });
   await expandSettings('启动配置');
-  const field = screen.getByRole('combobox', { name: 'MTool 启动策略' }) as HTMLSelectElement;
-  expect(field.value).toBe('BAKIN');
+  const field = () => screen.getByRole('combobox', { name: 'MTool 启动策略' }) as HTMLSelectElement;
+  expect(field().value).toBe('BAKIN');
   for (const f of ['other.exe', 'game.exe', 'unknown.exe']) {
     await waitForEnabledButton('更改启动文件');
     fireEvent.click(screen.getByRole('button', { name: '更改启动文件' }));
     await screen.findAllByText(f);
-    expect(field.value).toBe(f === 'other.exe' ? 'INJECT' : 'BAKIN');
+    expect(field().value).toBe(f === 'other.exe' ? 'INJECT' : 'BAKIN');
     await waitForEnabledButton('预览导入与更新（1）');
+    if (f === 'other.exe') {
+      await expandSettings('游戏关联');
+      fireEvent.click(screen.getByRole('button', { name: '改为新游戏' }));
+      fireEvent.click(screen.getByRole('button', { name: `关联：${old.display_title}` }));
+      await expandSettings('启动配置');
+      expect(field().value).toBe('INJECT');
+    }
   }
   fireEvent.click(screen.getByRole('button', { name: '预览导入与更新（1）' }));
   await waitFor(() => expect(api.importPlan).toHaveBeenCalled());

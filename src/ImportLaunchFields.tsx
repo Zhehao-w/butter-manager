@@ -86,8 +86,9 @@ export function ImportLaunchFields({
                   if (!choice.strategy_manual)
                     change.mtool_strategy = automaticStrategy(
                       detected,
-                      !!existing && (original || detected === 'Unknown'),
-                      original ? candidate : undefined,
+                      !!choice.existing_id,
+                      candidate,
+                      file,
                     );
                 }
                 update(change);

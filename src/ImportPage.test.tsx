@@ -763,6 +763,7 @@ describe('batch import flow', () => {
     expect(within(review).getByText('更新').dataset.importStatus).toBe('update');
     expect(within(review).getByText('目标：E:/Library/用户确认的新目录 v1.2')).toBeTruthy();
     expect(within(review).getByText('启动参数：-dx11')).toBeTruthy();
+    expect(within(review).getByText(/未找到可迁移的内部存档/)).toBeTruthy();
   });
   it('shrinks resolved issue space without resetting edits or disclosure state', async () => {
     vi.mocked(api.importMatches).mockResolvedValue({
@@ -1838,12 +1839,17 @@ describe('batch import flow', () => {
     vi.mocked(api.job).mockResolvedValue({ ...page, changes: [qsp] });
     renderNewImport();
     await expandSettings('启动配置');
-    expect(
-      ((await screen.findByRole('combobox', { name: 'QSP 主游戏文件' })) as HTMLInputElement).value,
-    ).toBe('彼女の冒険.qsp');
-    expect((screen.getByRole('combobox', { name: 'QSP 播放器' }) as HTMLInputElement).value).toBe(
-      'qspgui.exe',
-    );
+    for (const [name, initial, suffix] of [
+      ['QSP 主游戏文件', '彼女の冒険.qsp', 'Story.qsp'],
+      ['QSP 播放器', 'qspgui.exe', 'Player.exe'],
+    ]) {
+      const input = screen.getByRole<HTMLInputElement>('combobox', { name });
+      expect(input.value).toBe(initial);
+      fireEvent.change(input, { target: { value: ' My ' } });
+      fireEvent.change(input, { target: { value: input.value + suffix } });
+      fireEvent.blur(input);
+      expect(input.value).toBe('My ' + suffix);
+    }
     expect(
       (screen.getByRole('checkbox', { name: '选择 Game v1.2' }) as HTMLInputElement).checked,
     ).toBe(true);
@@ -2031,6 +2037,54 @@ it('refreshes an inferred version when the executable changes', async () => {
   await screen.findAllByText('Game-v2.0.exe');
   await expandSettings('基本信息');
   expect((screen.getByRole('textbox', { name: '版本' }) as HTMLInputElement).value).toBe('v2.0');
+});
+
+it('drops inherited engine and strategy when unlinking a recovered alternate EXE', async () => {
+  const old = makeGame({ engine: 'RPG Developer Bakin', mtool_strategy: 'BAKIN' });
+  const selection = {
+    ...plan.items[0].selection,
+    existing_id: old.id,
+    executable: 'other.exe',
+    engine: old.engine,
+    mtool: true,
+  };
+  const update = {
+    old,
+    old_version: 'v1',
+    required_bytes: 0,
+    quarantine: '',
+    rollback_available: false,
+    saves: [
+      {
+        configured: '<GAME>/Save',
+        source: 'E:/Game/Save',
+        relative: 'Save',
+        present: true,
+        bytes: 7,
+      },
+    ],
+  };
+  vi.mocked(api.importPlans).mockResolvedValueOnce([
+    { ...plan, items: [{ ...plan.items[0], selection, update }] },
+  ]);
+  vi.mocked(api.discardImportPlan).mockResolvedValue(undefined);
+  vi.mocked(api.selectedLaunchEngine).mockResolvedValue('Unknown');
+  render(<ImportPage {...props()} games={[old]} />);
+  fireEvent.click(await screen.findByRole('button', { name: /查看导入预览/ }));
+  expect(await screen.findByText('迁移存档：Save')).toBeTruthy();
+  expect(screen.getByText(/未配置公共 MTool，入库后暂时无法启动/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '返回调整' }));
+  await expandSettings('游戏关联');
+  fireEvent.click(screen.getByRole('button', { name: '改为新游戏' }));
+  await waitForEnabledButton('预览导入与更新（1）');
+  fireEvent.click(screen.getByRole('button', { name: '预览导入与更新（1）' }));
+  await waitFor(() => expect(api.importPlan).toHaveBeenCalledOnce());
+  expect(vi.mocked(api.importPlan).mock.calls[0][1][0]).toMatchObject({
+    existing_id: null,
+    executable: 'other.exe',
+    engine: 'Unknown',
+    mtool_strategy: 'INJECT',
+  });
 });
 
 it('keeps manual version and strategy when editing a recovered plan', async () => {

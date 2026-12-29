@@ -371,7 +371,7 @@ export interface ImportItem {
   completed_at_ms?: number | null;
   rollback_blocker?: string | null;
   update?: {
-    old?: { launch_arguments?: string; mtool_strategy?: MToolStrategy };
+    old?: { engine?: string; launch_arguments?: string; mtool_strategy?: MToolStrategy };
     old_version: string;
     saves: {
       configured: string;

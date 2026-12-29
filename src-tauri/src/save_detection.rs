@@ -164,6 +164,16 @@ pub fn detect_for_engine(
     })
 }
 
+pub(crate) fn detect_internal(game: &crate::domain::Game) -> Vec<String> {
+    detect_with_environment(
+        Path::new(&game.install_path),
+        &game.working_directory,
+        &game.engine,
+        game.game_executable(),
+        &|_| None,
+    )
+}
+
 pub(crate) struct UnityLayout {
     pub data: PathBuf,
     pub stem: String,

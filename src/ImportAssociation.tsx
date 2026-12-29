@@ -170,7 +170,7 @@ export function ImportAssociation({
                 </p>
               ))
             ) : (
-              <p>未配置存档位置。需要保留存档时，请先在游戏详情中添加位置。</p>
+              <p>未配置存档位置。选择保留时会自动查找内部存档，遗漏的位置可在游戏详情中添加。</p>
             )}
             <div className="import-save-options" role="radiogroup" aria-label="存档处理">
               <label className={choice.preserve_saves !== false ? 'selected' : ''}>

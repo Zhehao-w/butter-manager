@@ -386,8 +386,7 @@ export function ImportPage({
     setReviewingPlan(true);
   }
   async function returnToDraft(reviewed: ImportPlan) {
-    await api.discardImportPlan(reviewed.id);
-    const toAnalyze = restoreDraft(reviewed);
+    const toAnalyze = await restoreDraft(reviewed);
     planRevision.current++;
     setPlans((current) => current.filter((p) => p.id !== reviewed.id));
     setReviewingPlan(false);
@@ -753,6 +752,7 @@ export function ImportPage({
       </div>
       {visible && reviewingPlan && plan && !confirmation && (
         <ImportPlanReview
+          hasMtool={!!settings.mtool_root}
           plan={plan}
           disabled={disabled || !!recoveryIssues.length}
           busy={busy}

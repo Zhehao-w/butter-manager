@@ -1,4 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
+import { api } from './api';
+import { launchFileKind } from './library';
 import { requestVersion } from './scan';
 import { associate, mergeCandidate, versionFile, type ImportDraft } from './importDraft';
 import type { ImportMatch, ImportPlan, ScanCandidate } from './types';
@@ -116,8 +118,26 @@ export function useImportDrafts() {
     }));
   }
 
-  function restoreDraft(reviewed: ImportPlan) {
-    const selections = reviewed.items.map((item) => item.selection);
+  async function restoreDraft(reviewed: ImportPlan) {
+    const selections: ImportDraft[] = [];
+    for (const { selection, update } of reviewed.items) {
+      const { source, executable, engine, engine_override, external_player } = selection;
+      // A recovered preview contains the effective engine, which may belong to the old game.
+      if (
+        !choices[source] &&
+        !engine_override &&
+        !external_player &&
+        engine === update?.old?.engine &&
+        launchFileKind(executable) === 'exe'
+      ) {
+        selections.push({
+          ...selection,
+          // A missing file can be replaced in the draft.
+          engine: await api.selectedLaunchEngine(source, executable).catch(() => 'Unknown'),
+        });
+      } else selections.push(selection);
+    }
+    await api.discardImportPlan(reviewed.id);
     setChoices((current) => ({
       ...Object.fromEntries(selections.map((selection) => [selection.source, selection])),
       ...current,

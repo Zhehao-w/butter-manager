@@ -1,7 +1,17 @@
-import { useId, useState } from 'react';
+import { useId, useState, type ChangeEvent } from 'react';
 import { api } from './api';
 import { PathInput } from './ui';
 import type { ExternalPlayer, QspDetection } from './types';
+
+function pathEvents(change: (value: string | null) => void) {
+  return {
+    onChange: (e: ChangeEvent<HTMLInputElement>) => change(e.target.value || null),
+    onBlur: (e: ChangeEvent<HTMLInputElement>) => {
+      const value = e.target.value;
+      if (value !== value.trim()) change(value.trim() || null);
+    },
+  };
+}
 
 export function QspConfiguration({
   root,
@@ -47,7 +57,7 @@ export function QspConfiguration({
           value={player || ''}
           placeholder="未配置，可入库后再选择"
           disabled={disabled || choosing}
-          onChange={(e) => onChange(e.target.value.trim() || null, config)}
+          {...pathEvents((value) => onChange(value, config))}
           browseLabel="更改播放器…"
           onBrowse={() => void browse('exe')}
         />
@@ -65,9 +75,7 @@ export function QspConfiguration({
           value={config.game_file || ''}
           placeholder="请选择 .qsp 文件"
           disabled={disabled || choosing}
-          onChange={(e) =>
-            onChange(player, { ...config, game_file: e.target.value.trim() || null })
-          }
+          {...pathEvents((game_file) => onChange(player, { ...config, game_file }))}
           browseLabel="更改 QSP 文件…"
           onBrowse={() => void browse('qsp')}
         />

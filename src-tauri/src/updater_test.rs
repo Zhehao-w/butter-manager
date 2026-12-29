@@ -1419,16 +1419,37 @@ fn withdrawing_uncommitted_update_restores_original_and_keeps_source() {
     }
 }
 
-fn single_file_save_fixture() -> Fixture {
+fn save_fixture(change: impl FnOnce(&mut Vec<String>)) -> Fixture {
     let f = Fixture::new();
     {
         let mut db = f.db.lock().unwrap();
         let mut edit: GameEdit =
             serde_json::from_value(serde_json::to_value(db.game(&f.id).unwrap()).unwrap()).unwrap();
-        edit.save_paths[0] = "<GAME>/www/save/進行.sav".into();
+        change(&mut edit.save_paths);
         db.edit_game(edit).unwrap();
     }
     f
+}
+
+fn single_file_save_fixture() -> Fixture {
+    save_fixture(|paths| paths[0] = "<GAME>/www/save/進行.sav".into())
+}
+
+#[test]
+fn update_and_rollback_detect_local_saves_created_after_registration() {
+    let f = save_fixture(Vec::clear);
+    let id = f.plan(true, true);
+    let plan = f.store.get(&id).unwrap();
+    let saves = &plan.items[0].update.as_ref().unwrap().saves;
+    assert_eq!(saves[0].configured, "<GAME>/www/save");
+    let game = f.db.lock().unwrap().game(&f.id).unwrap();
+    assert!(game.save_paths.is_empty());
+    let slot = f.old().join("www/save/進行.sav");
+    f.apply(&id).unwrap();
+    assert_eq!(fs::read(&slot).unwrap(), b"old progress");
+    fs::write(&slot, b"new progress").unwrap();
+    f.rollback(&id).unwrap();
+    assert_eq!(fs::read(slot).unwrap(), b"new progress");
 }
 
 #[test]

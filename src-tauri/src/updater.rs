@@ -1700,15 +1700,12 @@ impl ImportStore {
             return Err(invalid("更新仅支持当前游戏库目录下的直属游戏"));
         }
         let mut local_game = game.clone();
-        local_game.save_paths = game
-            .save_paths
-            .iter()
-            .filter_map(|path| match internal_save_path(game, path) {
-                Ok(Some(_)) => Some(Ok(path.clone())),
-                Ok(None) => None,
-                Err(error) => Some(Err(error)),
-            })
-            .collect::<Result<_>>()?;
+        // First launch may have created saves since registration. Never change the stored paths here.
+        if selection.preserve_saves && local_game.save_paths.is_empty() {
+            local_game.save_paths = crate::save_detection::detect_internal(game);
+        }
+        let saves = save_snapshots(&local_game, job)?;
+        local_game.save_paths = saves.iter().map(|save| save.configured.clone()).collect();
         let deletion_check = crate::deletion::preview(
             &local_game,
             games,
@@ -1719,7 +1716,6 @@ impl ImportStore {
         if !deletion_check.blockers.is_empty() {
             return Err(invalid(deletion_check.blockers.join("；")));
         }
-        let saves = save_snapshots(game, job)?;
         for configured in &game.save_paths {
             let value = configured
                 .trim()
@@ -2341,7 +2337,7 @@ impl ImportStore {
         if self.has_pending_files() {
             return Err(invalid("请先恢复未完成的操作"));
         }
-        let game = database.lock().unwrap().game(&item.game_id)?;
+        let mut game = database.lock().unwrap().game(&item.game_id)?;
         database
             .lock()
             .unwrap()
@@ -2364,6 +2360,9 @@ impl ImportStore {
         let current = database.lock().unwrap().version_config(&item.game_id)?;
         if let Some(reason) = update.rollback_blocker(&item.selection, &current, &previous) {
             return Err(invalid(reason));
+        }
+        if game.save_paths.is_empty() {
+            game.save_paths = crate::save_detection::detect_internal(&game);
         }
         let saves = save_snapshots(&game, job)?;
         let previous_bytes: u64 = if update.lightweight {

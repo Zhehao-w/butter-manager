@@ -225,7 +225,7 @@ export function ImportCandidateCard({
   const issues = [
     ...(tags.length > 32 ? ['每个游戏最多关联 32 个标签，请移除多余的标签。'] : []),
     ...(associationIssue ? ['发现可能已有的游戏，请选择关联或明确按新游戏导入。'] : []),
-    ...(saveIssue ? ['旧游戏未配置存档位置：请先在游戏详情添加位置，或选择使用新包存档。'] : []),
+    ...(saveIssue ? ['旧游戏未配置存档位置，预览时将自动查找内部存档，请核对迁移范围。'] : []),
     ...(toolLaunch && engine === 'RPG Developer Bakin' && strategy !== 'BAKIN'
       ? ['已识别 Bakin，建议在启动配置中选择「Bakin 专用启动」。']
       : []),

@@ -44,6 +44,7 @@ const stateNames: Record<string, string> = {
 
 export function ImportPlanReview({
   plan,
+  hasMtool,
   disabled,
   busy,
   error,
@@ -53,6 +54,7 @@ export function ImportPlanReview({
   onWithdraw,
 }: {
   plan: ImportPlan;
+  hasMtool: boolean;
   disabled: boolean;
   busy: boolean;
   error: string;
@@ -111,6 +113,13 @@ export function ImportPlanReview({
           {plan.items.map((item) => {
             const { selection, update } = item;
             const updating = !!update || !!selection.existing_id;
+            const saves = update?.saves.filter((save) => save.present && save.relative);
+            const saveSummary =
+              selection.preserve_saves === false
+                ? '使用新包存档'
+                : saves?.length === 0
+                  ? '不迁移内部存档'
+                  : '保留旧存档';
             const version = displayVersion(selection.version);
             const oldVersion = update ? displayVersion(update.old_version) : version;
             const hint = update && updateHint(selection.version, update.old_version);
@@ -138,12 +147,30 @@ export function ImportPlanReview({
                 </div>
                 <p className="import-review-meta muted">
                   {updating
-                    ? `${oldVersion === version ? version : `${oldVersion} → ${version}`} · ${selection.preserve_saves === false ? '使用新包存档' : '保留旧存档'}`
+                    ? `${oldVersion === version ? version : `${oldVersion} → ${version}`} · ${saveSummary}`
                     : item.cross_volume
                       ? '跨盘复制后移除来源'
                       : '移动目录'}
                   {!preview && ` · ${stateNames[item.state] || item.state}`}
                 </p>
+                {preview &&
+                  saves &&
+                  selection.preserve_saves !== false &&
+                  (saves.length ? (
+                    <p className="path">
+                      迁移存档：{saves.map((save) => save.relative).join('、')}
+                    </p>
+                  ) : (
+                    <p className="notice">
+                      未找到可迁移的内部存档。若已有进度，请先在游戏详情中核对存档位置。外部存档不受影响。
+                    </p>
+                  ))}
+                {preview && selection.mtool && !hasMtool && (
+                  <p className="notice">
+                    未配置公共 MTool，入库后暂时无法启动。可返回调整启动方式，或稍后在侧边栏 MTool
+                    页面配置。
+                  </p>
+                )}
                 {preview &&
                   item.tag_preview &&
                   (item.tag_preview.added.length > 0 || item.tag_preview.removed.length > 0) && (

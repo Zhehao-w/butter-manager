@@ -4080,11 +4080,13 @@ describe('iteration interactions', () => {
       install_path: path,
       main_executable: game.main_executable,
       working_directory: '.',
-      launch_type: 'DIRECT' as const,
+      launch_type: 'MTOOL' as const,
       mtool_target_exe: null,
+      external_player: null,
     };
-    const saved = { ...game, install_path: path };
-    vi.mocked(api.games).mockResolvedValueOnce([game]).mockResolvedValue([saved]);
+    const original = { ...game, launch_type: plan.launch_type };
+    const saved = { ...original, install_path: path };
+    vi.mocked(api.games).mockResolvedValueOnce([original]).mockResolvedValue([saved]);
     vi.mocked(api.chooseDirectory).mockResolvedValue(path);
     vi.mocked(api.previewRelocation).mockResolvedValue(plan);
     vi.mocked(api.relocateGame).mockResolvedValue(saved);
@@ -4096,7 +4098,13 @@ describe('iteration interactions', () => {
     expect(api.relocateGame).not.toHaveBeenCalled();
     const file = within(modal).getByRole('textbox', { name: /新目录启动文件/ });
     const work = within(modal).getByRole('textbox', { name: '启动工作目录' }) as HTMLInputElement;
-    fireEvent.change(file, { target: { value: '手动/Game.exe' } });
+    fireEvent.change(file, { target: { value: '手动/My ' } });
+    fireEvent.change(file, { target: { value: (file as HTMLInputElement).value + 'Game.exe' } });
+    fireEvent.blur(file);
+    expect(within(modal).getByLabelText('新目录 MTool target EXE')).toHaveProperty(
+      'value',
+      '手动/My Game.exe',
+    );
     expect(work.value).toBe('手动');
     vi.mocked(api.chooseLaunchFile).mockResolvedValue('包装/Game.exe');
     fireEvent.click(within(modal).getByRole('button', { name: '浏览启动文件…' }));
@@ -4107,6 +4115,7 @@ describe('iteration interactions', () => {
     expect(api.relocateGame).toHaveBeenCalledWith({
       ...plan,
       main_executable: '包装/Game.exe',
+      mtool_target_exe: '包装/Game.exe',
       working_directory: '包装',
     });
     expect(screen.getByRole('dialog')).toBe(modal);

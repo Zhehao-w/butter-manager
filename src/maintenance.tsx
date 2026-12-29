@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { api } from './api';
 import { QspConfiguration } from './QspConfiguration';
-import { localQsp } from './qsp';
+import { isQspFile, localQsp } from './qsp';
 import { PathInput, BrowseButton, CardTitle, Modal } from './ui';
 import { DeleteGameDialog } from './DeleteGameDialog';
-import { launchFileKind, launchFileParent } from './library';
+import { launchFileKind, launchFileParent, optional } from './library';
 import type { Game, DeleteReport, LibraryPathCheck, RelocateGame } from './types';
 
 export const pathStateText: Record<LibraryPathCheck['state'], string> = {
@@ -40,6 +40,7 @@ export function RelocationEditor({
   locked?: boolean;
 }) {
   const [plan, setPlan] = useState<RelocateGame | null>(null);
+  const [typedFile, setTypedFile] = useState<string>();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -47,6 +48,7 @@ export function RelocationEditor({
     let stale = false;
     setLoading(true);
     setPlan(null);
+    setTypedFile(undefined);
     setError('');
     void api
       .previewRelocation(game.id, path)
@@ -64,16 +66,16 @@ export function RelocationEditor({
     };
   }, [game.id, path]);
   function changeFile(file: string | null) {
-    setPlan((current) => {
-      if (!current) return current;
-      const exe = file && launchFileKind(file) === 'exe';
-      return {
-        ...current,
-        main_executable: file,
-        working_directory: launchFileParent(file),
-        launch_type: file && !exe ? 'DIRECT' : current.launch_type,
-        mtool_target_exe: current.launch_type === 'MTOOL' && exe ? file : current.mtool_target_exe,
-      };
+    if (!plan) return;
+    const qsp = isQspFile(file);
+    const mtool = game.launch_type === 'MTOOL' && (!file || launchFileKind(file) === 'exe');
+    setPlan({
+      ...plan,
+      main_executable: qsp ? null : file,
+      working_directory: qsp ? '.' : launchFileParent(file),
+      launch_type: qsp ? 'EXTERNAL_PLAYER' : mtool ? 'MTOOL' : 'DIRECT',
+      external_player: qsp ? localQsp(file) : null,
+      mtool_target_exe: mtool ? file : null,
     });
   }
   async function run(action: () => Promise<void>) {
@@ -122,9 +124,14 @@ export function RelocationEditor({
             <label className="relocation-field">
               新目录启动文件
               <PathInput
-                value={plan.main_executable || ''}
+                value={typedFile ?? plan.main_executable ?? ''}
                 placeholder="可留待详情配置"
-                onChange={(event) => changeFile(event.target.value.trim() || null)}
+                onChange={(event) => setTypedFile(event.target.value)}
+                onBlur={() => {
+                  if (typedFile === undefined) return;
+                  changeFile(optional(typedFile));
+                  setTypedFile(undefined);
+                }}
                 browseLabel="浏览启动文件…"
                 onBrowse={() =>
                   void run(async () => {

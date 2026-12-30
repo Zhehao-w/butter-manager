@@ -125,13 +125,21 @@ impl MatchEvidence {
 
 impl<'a> MatchIndex<'a> {
     pub fn new(games: &'a [Game]) -> Self {
+        Self::with_memories(games, &[])
+    }
+
+    pub(crate) fn build(
+        games: &'a [Game],
+        memories: &[ImportMemory],
+        keywords: &crate::folder_tags::Keywords,
+    ) -> Self {
         let mut index = Self {
             games: Vec::new(),
             game_positions: HashMap::new(),
             postings: HashMap::new(),
             word_frequency: HashMap::new(),
             identities: HashMap::new(),
-            memories: MemoryIndex::default(),
+            memories: MemoryIndex::new(memories),
         };
         for (position, game) in games.iter().enumerate() {
             index.game_positions.insert(game.id.clone(), position);
@@ -140,24 +148,19 @@ impl<'a> MatchIndex<'a> {
                 .file_name()
                 .map(|part| part.to_string_lossy());
             // A cleaned display title must not erase an edition boundary during matching.
-            let edition = folder
-                .as_deref()
-                .and_then(crate::folder_tags::extract)
-                .filter(|info| {
-                    info.tags
-                        .iter()
-                        .any(|tag| matches!(tag.trim_end_matches("补丁"), "DLC" | "后日谈"))
-                });
+            let edition = folder.as_deref().and_then(|raw| {
+                let cleaned = keywords.extract(raw)?;
+                Name::new(raw)
+                    .library_conflict(&Name::new(&cleaned.title))
+                    .then_some(cleaned.title)
+            });
             let names: Vec<_> = [&game.canonical_title, &game.display_title]
                 .into_iter()
                 .chain(game.aliases.iter())
                 .map(String::as_str)
                 .chain(folder.as_deref())
                 .map(|title| {
-                    if edition
-                        .as_ref()
-                        .is_some_and(|metadata| metadata.title == title)
-                    {
+                    if edition.as_deref() == Some(title) {
                         Name::new(folder.as_deref().unwrap_or(title))
                     } else {
                         Name::new(title)
@@ -191,9 +194,7 @@ impl<'a> MatchIndex<'a> {
     }
 
     pub fn with_memories(games: &'a [Game], memories: &[ImportMemory]) -> Self {
-        let mut index = Self::new(games);
-        index.memories = MemoryIndex::new(memories);
-        index
+        Self::build(games, memories, crate::folder_tags::builtins())
     }
 
     fn identity(&mut self, root: &str, work: &str, exe: Option<&str>) -> Vec<String> {
@@ -1474,8 +1475,26 @@ mod tests {
     }
 
     #[test]
-    fn folder_tags_never_hide_a_dlc_or_afterstory_from_duplicate_checks() {
-        for label in ["DLC", "后日谈", "DLC补丁", "后日谈补丁", "後日談補丁"] {
+    fn folder_tags_preserve_edition_boundaries_in_duplicate_checks() {
+        let keywords = crate::folder_tags::Keywords::new(&[
+            "Demo".into(),
+            "重制版".into(),
+            "第一章".into(),
+            "高清".into(),
+        ]);
+        for label in [
+            "DLC",
+            "后日谈",
+            "DLC补丁",
+            "后日谈补丁",
+            "後日談補丁",
+            "Demo",
+            "全CG+重制版",
+            "第一章",
+            "高清",
+        ] {
+            let folder = format!("Moonlight Garden [{label}]");
+            let cleaned = keywords.extract(&folder).unwrap();
             let base = game(
                 "a",
                 "Moonlight Garden",
@@ -1483,16 +1502,14 @@ mod tests {
             );
             let bundle = game(
                 "b",
-                "Moonlight Garden",
-                Path::new(&format!("Z:/absent/Moonlight Garden [{label}]")),
+                &cleaned.title,
+                Path::new(&format!("Z:/absent/{folder}")),
             );
-            assert!(
-                MatchIndex::new(&[base, bundle])
-                    .library_pairs(&|| false, &|_| {})
-                    .unwrap()
-                    .is_empty(),
-                "{label}"
-            );
+            let games = [base, bundle];
+            let pairs = MatchIndex::build(&games, &[], &keywords)
+                .library_pairs(&|| false, &|_| {})
+                .unwrap();
+            assert_eq!(pairs.len(), usize::from(label == "高清"), "{label}");
         }
     }
 

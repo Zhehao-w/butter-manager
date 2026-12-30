@@ -1,6 +1,6 @@
 import { motionEnabled } from './motion';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { InputHTMLAttributes, ReactNode } from 'react';
 import { api } from './api';
 import { Icon, Modal, SearchField } from './ui';
 import { useWindowCloseGuard } from './windowClose';
@@ -198,6 +198,29 @@ export function GameTags({ tags, ...source }: { tags: (LibraryTag | string)[] } 
   );
 }
 
+export function TagInput({
+  canAdd,
+  onAdd,
+  ...input
+}: InputHTMLAttributes<HTMLInputElement> & { canAdd: boolean; onAdd: () => void }) {
+  return (
+    <div className="tag-editor-input">
+      <input
+        {...input}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            if (canAdd) onAdd();
+          }
+        }}
+      />
+      <button type="button" disabled={!canAdd} onClick={onAdd}>
+        添加
+      </button>
+    </div>
+  );
+}
+
 export function TagEditor({
   tags,
   available,
@@ -250,23 +273,14 @@ export function TagEditor({
         ))}
         {!tags.length && <span className="muted">尚未添加标签</span>}
       </div>
-      <div className="tag-editor-input">
-        <input
-          aria-label="新标签"
-          placeholder={automatic ? '输入新标签，按 Enter 添加' : '输入标签名称'}
-          value={value}
-          onChange={(event) => onInput(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-              event.preventDefault();
-              add();
-            }
-          }}
-        />
-        <button type="button" disabled={!value.trim() || tags.length >= 32} onClick={add}>
-          添加
-        </button>
-      </div>
+      <TagInput
+        aria-label="新标签"
+        placeholder={automatic ? '输入新标签，按 Enter 添加' : '输入标签名称'}
+        value={value}
+        onChange={(event) => onInput(event.target.value)}
+        canAdd={!!value.trim() && tags.length < 32}
+        onAdd={add}
+      />
       {onManageTags && (
         <div className="tag-editor-actions">
           <span className="muted">

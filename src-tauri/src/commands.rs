@@ -456,7 +456,11 @@ fn start_import_analysis(
         previous.map(|previous| (state.tasks.get(&previous.scan_id).ok(), previous.sources));
     let job = state
         .tasks
-        .begin("import_analysis", String::new())
+        .begin_with_keywords(
+            "import_analysis",
+            String::new(),
+            &settings.custom_tag_keywords,
+        )
         .map_err(|e| e.to_string())?;
     let id = job.id.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -485,7 +489,7 @@ async fn import_matches(
     let scan = state.tasks.get(&scan_id).map_err(|e| e.to_string())?;
     let (games, memories) = with_db(&state, |db| Ok((db.games()?, db.import_memories(None)?)))?;
     tauri::async_runtime::spawn_blocking(move || {
-        let mut matching = importer::MatchIndex::with_memories(&games, &memories);
+        let mut matching = importer::MatchIndex::build(&games, &memories, scan.keywords());
         scan.candidates()
             .into_iter()
             .map(|c| {
@@ -870,10 +874,12 @@ fn start_library_check(
 #[tauri::command]
 fn start_duplicate_check(state: State<'_, AppState>) -> CommandResult<String> {
     let _gate = state.activity.lock().map_err(|_| "操作锁不可用")?;
-    let games = with_db(&state, |db| db.games())?;
+    let (games, keywords) = with_db(&state, |db| {
+        Ok((db.games()?, db.settings()?.custom_tag_keywords))
+    })?;
     let job = state
         .tasks
-        .begin("duplicates", String::new())
+        .begin_with_keywords("duplicates", String::new(), &keywords)
         .map_err(|e| e.to_string())?;
     let id = job.id.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -1221,7 +1227,7 @@ fn start_scan(state: State<'_, AppState>) -> CommandResult<String> {
     }
     let job = state
         .tasks
-        .begin("scan", settings.game_root)
+        .begin_with_keywords("scan", settings.game_root, &settings.custom_tag_keywords)
         .map_err(|e| e.to_string())?;
     let id = job.id.clone();
     tauri::async_runtime::spawn_blocking(move || {

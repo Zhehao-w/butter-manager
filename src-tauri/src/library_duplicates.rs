@@ -61,8 +61,8 @@ pub fn ordered_pair<'a>(left: &'a str, right: &'a str) -> Result<(&'a str, &'a s
 
 pub fn run(job: &Job, games: &[Game]) -> Result<()> {
     job.stage("匹配已入库游戏资料", games.len());
-    let pairs =
-        MatchIndex::new(games).library_pairs(&|| job.stop(), &|id| job.completed_one(id))?;
+    let pairs = MatchIndex::build(games, &[], job.keywords())
+        .library_pairs(&|| job.stop(), &|id| job.completed_one(id))?;
     if job.stop() {
         return Err(crate::domain::Error::Validation("重复检查已取消".into()));
     }

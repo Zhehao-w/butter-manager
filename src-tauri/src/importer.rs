@@ -874,7 +874,8 @@ impl ImportStore {
         let mut sources: Vec<PathBuf> = vec![];
         let mut targets = HashSet::new();
         let mut updating = HashSet::new();
-        let mut matching = MatchIndex::with_memories(games, memories);
+        let keywords = crate::folder_tags::Keywords::new(&settings.custom_tag_keywords);
+        let mut matching = MatchIndex::build(games, memories, &keywords);
         job.stage("检查文件与生成导入更新计划", selections.len());
         for (mut selection, mut candidate) in selections.into_iter().zip(candidates) {
             stopped(job)?;

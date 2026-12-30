@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } f
 import { version as appVersion } from '../package.json';
 import { api } from './api';
 import { DiscardConfirmation } from './DiscardConfirmation';
+import { KeywordSettings, mergeKeywords } from './KeywordSettings';
 import { LibraryRelocation } from './LibraryRelocation';
 import type { Settings, ToolCheck, LibraryRelocationReport } from './types';
 import { PathInput, BrowseButton, CardTitle, CodeBlock, Icon, Modal, PageHeader } from './ui';
@@ -41,6 +42,8 @@ export function SettingsPage({
   onMigrated: (report: LibraryRelocationReport) => void;
 }) {
   const [draft, setDraft] = useState(settings);
+  const [keywordInput, setKeywordInput] = useState('');
+  const pending = mergeKeywords(draft.custom_tag_keywords, keywordInput);
   const formId = useId();
   const section = initialSection;
   const sectionScroll = useRef<HTMLDivElement>(null);
@@ -50,6 +53,7 @@ export function SettingsPage({
   const pendingNavigation = useRef<(() => void) | null>(null);
   useEffect(() => {
     setDraft(settings);
+    setKeywordInput('');
   }, [settings]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -57,7 +61,10 @@ export function SettingsPage({
   const [resetOpen, setResetOpen] = useState(false);
   const [licenseOpen, setLicenseOpen] = useState<'icons' | 'virtual' | null>(null);
   const [confirmation, setConfirmation] = useState('');
-  const dirty = JSON.stringify(settings) !== JSON.stringify(draft);
+  const dirty =
+    !!pending.error ||
+    pending.words.length !== draft.custom_tag_keywords.length ||
+    JSON.stringify(settings) !== JSON.stringify(draft);
   const [toolChecks, setToolChecks] = useState<ToolCheck[]>([]);
   const [toolMessage, setToolMessage] = useState('');
   useEffect(() => {
@@ -84,13 +91,14 @@ export function SettingsPage({
     } else go();
   }
   async function saveSettings() {
-    if (busy || locked) return false;
+    if (busy || locked || pending.error) return false;
     const form = document.getElementById(formId) as HTMLFormElement | null;
     if (form && !form.reportValidity()) return false;
     setBusy(true);
     setError('');
     try {
-      await onSave(draft);
+      await onSave({ ...draft, custom_tag_keywords: pending.words });
+      setKeywordInput('');
       return true;
     } catch (reason) {
       setError(String(reason));
@@ -132,7 +140,7 @@ export function SettingsPage({
         description={
           section === 'mtool'
             ? '配置共享 MTool 的目录与启动程序，配置仅保存在本机。'
-            : '选择已有游戏目录，配置扫描线程与本地资料。'
+            : '管理游戏库目录、扫描选项与自动标签。'
         }
       >
         {section === 'library' && (
@@ -140,7 +148,7 @@ export function SettingsPage({
             type="submit"
             form={formId}
             className="primary settings-save"
-            disabled={!dirty || busy || locked || confirmClose || resetOpen}
+            disabled={!dirty || !!pending.error || busy || locked || confirmClose || resetOpen}
           >
             <Icon name="save" size={16} />
             保存设置
@@ -153,6 +161,7 @@ export function SettingsPage({
           onDiscard={() => {
             setConfirmClose(false);
             setDraft(settings);
+            setKeywordInput('');
             pendingNavigation.current?.();
             pendingNavigation.current = null;
           }}
@@ -341,6 +350,16 @@ export function SettingsPage({
             </button>
           </div>
         </section>
+        {section === 'library' && (
+          <KeywordSettings
+            words={draft.custom_tag_keywords}
+            input={keywordInput}
+            pending={pending}
+            onInput={setKeywordInput}
+            onChange={(words) => setDraft({ ...draft, custom_tag_keywords: words })}
+            disabled={busy || locked || confirmClose || resetOpen}
+          />
+        )}
         <details
           className="settings-maintenance panel"
           hidden={section !== 'library'}

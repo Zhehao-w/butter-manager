@@ -28,6 +28,7 @@ export interface Settings {
   mtool_injector: string;
   mtool_runtime: string;
   scan_workers: number;
+  custom_tag_keywords: string[];
 }
 
 export interface ResetReport {

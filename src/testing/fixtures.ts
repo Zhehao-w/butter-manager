@@ -7,6 +7,7 @@ export const makeSettings = (overrides: Partial<Settings> = {}): Settings => ({
   mtool_injector: 'loaders/inject.exe',
   mtool_runtime: 'MTool.exe',
   scan_workers: 2,
+  custom_tag_keywords: [],
   ...overrides,
 });
 

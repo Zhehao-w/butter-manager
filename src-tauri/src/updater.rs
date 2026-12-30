@@ -10,13 +10,13 @@ pub struct GameIdentity {
 }
 impl GameIdentity {
     // A full scan may have cleaned the folder-derived title of a pre-feature update.
-    fn after_scan(&self) -> Self {
+    fn after_scan(&self, custom: &[String]) -> Self {
         let mut result = self.clone();
         if let Some(folder) = Path::new(&self.install_path)
             .file_name()
             .and_then(|s| s.to_str())
         {
-            if let Some(metadata) = crate::folder_tags::extract(folder) {
+            if let Some(metadata) = crate::folder_tags::Keywords::new(custom).extract(folder) {
                 for title in [&mut result.display_title, &mut result.canonical_title] {
                     if title == folder {
                         *title = metadata.title.clone();
@@ -1087,7 +1087,7 @@ impl ImportStore {
                     return Err(invalid("游戏目录已更改，不能完成导入改名"));
                 }
                 // Persist the adjusted transition before moving files so retries are idempotent.
-                let scanned = from.after_scan();
+                let scanned = from.after_scan(&db.settings()?.custom_tag_keywords);
                 if actual.display_title != from.display_title
                     && actual.display_title != scanned.display_title
                 {

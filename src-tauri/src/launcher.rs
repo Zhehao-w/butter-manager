@@ -1011,7 +1011,7 @@ mod tests {
             mtool_root: tool.to_str().unwrap().into(),
             mtool_injector: "loaders/inject.exe".into(),
             mtool_runtime: "nw.exe".into(),
-            scan_workers: 2,
+            ..Settings::default()
         };
         assert!(debug_bat(&game, &settings).is_err());
         game.mtool_target_exe = Some("任意名.exe".into());

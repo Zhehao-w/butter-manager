@@ -410,11 +410,11 @@ mod tests {
         insert(&db, "a");
         let tags = assign(&mut db, "a", &["全CG"]).tags;
         db.connection
-            .execute_batch("DROP TABLE folder_tag_state; PRAGMA user_version=15;")
+            .execute_batch("ALTER TABLE settings DROP COLUMN custom_tag_keywords;DROP TABLE folder_tag_state; PRAGMA user_version=15;")
             .unwrap();
         drop(db);
         let mut db = Database::open(&path).unwrap();
-        assert_eq!(schema(&path), 16);
+        assert_eq!(schema(&path), crate::db::MIGRATIONS.len() as i64);
         let tx = db.connection.transaction().unwrap();
         Database::apply_import_tags(
             &tx,
@@ -432,7 +432,7 @@ mod tests {
     }
 
     fn downgrade_to_12(db: &Database) {
-        db.connection.execute_batch("DROP TABLE folder_tag_state;ALTER TABLE games DROP COLUMN mtool_strategy;ALTER TABLE games DROP COLUMN launch_arguments;DROP TABLE game_tags;DROP TABLE library_tags;ALTER TABLE games DROP COLUMN favorite;PRAGMA user_version=12;").unwrap();
+        db.connection.execute_batch("ALTER TABLE settings DROP COLUMN custom_tag_keywords;DROP TABLE folder_tag_state;ALTER TABLE games DROP COLUMN mtool_strategy;ALTER TABLE games DROP COLUMN launch_arguments;DROP TABLE game_tags;DROP TABLE library_tags;ALTER TABLE games DROP COLUMN favorite;PRAGMA user_version=12;").unwrap();
     }
     fn schema(path: &Path) -> i64 {
         rusqlite::Connection::open(path)
@@ -487,7 +487,7 @@ mod tests {
             .unwrap();
         drop(connection);
         let db = Database::open(&path).unwrap();
-        assert_eq!(schema(&path), 16);
+        assert_eq!(schema(&path), crate::db::MIGRATIONS.len() as i64);
         assert_eq!(serde_json::to_value(db.games().unwrap()).unwrap(), before);
         assert_eq!(db.launch_history("a").unwrap(), history);
         assert_eq!(
@@ -557,7 +557,7 @@ mod tests {
         db.clear_library().unwrap();
         assert!(db.library_tags().unwrap().is_empty());
         assert!(db.games().unwrap().is_empty());
-        assert_eq!(schema(&path), 16);
+        assert_eq!(schema(&path), crate::db::MIGRATIONS.len() as i64);
         assert!(!db
             .connection
             .prepare("PRAGMA foreign_key_check")

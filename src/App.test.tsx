@@ -2193,6 +2193,31 @@ describe('iteration interactions', () => {
     openConfig('设置');
     expect(settingsScroll().scrollTop).toBe(180);
   });
+  it('edits custom keywords separately from built-ins and saves pending text', async () => {
+    vi.mocked(api.saveSettings).mockImplementation(async (settings) => settings);
+    render(<App />);
+    await screen.findByRole('button', { name: game.display_title });
+    openConfig('设置');
+    const card = within(screen.getByRole('region', { name: '自动标签' }));
+    fireEvent.click(card.getByRole('button', { name: /内置词库/ }));
+    expect(card.getByText('DLC')).toBeTruthy();
+    const input = card.getByRole('textbox', { name: '自定义关键词' });
+    fireEvent.change(input, { target: { value: '全语音' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.paste(input, {
+      clipboardData: { getData: () => 'Live2D，ＬＩＶＥ２Ｄ、ＤＬＣ\n高清 无碼' },
+    });
+    fireEvent.click(card.getByRole('button', { name: '移除关键词 高清' }));
+    fireEvent.change(input, { target: { value: '完整版' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存设置' }));
+    await waitFor(() =>
+      expect(api.saveSettings).toHaveBeenCalledWith({
+        ...config,
+        custom_tag_keywords: ['全语音', 'Live2D', '完整版'],
+      }),
+    );
+    expect(await card.findByRole('button', { name: '移除关键词 完整版' })).toBeTruthy();
+  });
   it('moves scan threads into settings, saves the choice and starts scans without a per-scan override', async () => {
     vi.mocked(api.saveSettings).mockImplementation(async (settings) => settings);
     render(<App />);

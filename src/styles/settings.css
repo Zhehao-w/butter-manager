@@ -593,3 +593,56 @@
     margin-top: 8px;
   }
 }
+
+.keyword-settings {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.settings-page-library .keyword-settings .card-title {
+  margin-bottom: 0;
+}
+.keyword-settings .keyword-toggle {
+  flex: none;
+  gap: 8px;
+  color: #426599;
+  font-size: 12px;
+}
+.keyword-toggle .icon {
+  transform: rotate(90deg);
+}
+.keyword-toggle[aria-expanded='true'] .icon {
+  transform: rotate(-90deg);
+}
+.keyword-settings .keyword-builtins {
+  margin: 12px 0 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: #f6f9fe;
+}
+.keyword-settings fieldset {
+  margin-top: 14px;
+  min-width: 0;
+}
+.keyword-settings legend {
+  margin-bottom: 2px;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.keyword-settings legend .muted {
+  margin-left: 4px;
+  font-weight: 400;
+}
+.keyword-settings .tag-editor-selected {
+  margin-top: 6px;
+}
+.keyword-settings .game-tag {
+  padding: 4px 9px;
+  font-size: 12px;
+  min-height: 26px;
+  border-radius: 8px;
+}
+.keyword-settings .tag-editor-input button {
+  align-self: stretch;
+  min-width: 80px;
+}

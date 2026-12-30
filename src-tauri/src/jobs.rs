@@ -78,6 +78,7 @@ pub struct Job {
     started: Instant,
     pub cancelled: AtomicBool,
     data: Mutex<Data>,
+    keywords: Option<crate::folder_tags::Keywords>,
 }
 
 impl Job {
@@ -91,6 +92,7 @@ impl Job {
             root,
             started: Instant::now(),
             cancelled: AtomicBool::new(false),
+            keywords: None,
             data: Mutex::new(Data {
                 status: "running".into(),
                 phase: "准备".into(),
@@ -265,7 +267,16 @@ impl Job {
         data.last_progress = Instant::now();
         data.active.remove(path);
     }
-    pub fn publish(&self, candidate: ScanCandidate) {
+    pub(crate) fn keywords(&self) -> &crate::folder_tags::Keywords {
+        self.keywords
+            .as_ref()
+            .unwrap_or(crate::folder_tags::builtins())
+    }
+    pub fn publish(&self, mut candidate: ScanCandidate) {
+        // Keep one dictionary for every result, including later deep scans of this job.
+        if let Some(keywords) = &self.keywords {
+            candidate.folder_tags = keywords.extract(&candidate.suggested_title);
+        }
         let mut data = self.data.lock().unwrap();
         data.last_progress = Instant::now();
         data.latest
@@ -412,13 +423,25 @@ pub struct TaskManager {
 }
 impl TaskManager {
     pub fn begin(&self, kind: &str, root: String) -> Result<Arc<Job>> {
+        self.begin_with_keywords(kind, root, &[])
+    }
+    pub fn begin_with_keywords(
+        &self,
+        kind: &str,
+        root: String,
+        custom: &[String],
+    ) -> Result<Arc<Job>> {
         let mut slots = self.slots.lock().unwrap();
         if slots.active() {
             return Err(Error::Validation(
                 "已有扫描或登记任务，请先等待完成或取消".into(),
             ));
         }
-        let job = Arc::new(Job::new(kind, root));
+        let mut job = Job::new(kind, root);
+        if !custom.is_empty() {
+            job.keywords = Some(crate::folder_tags::Keywords::new(custom));
+        }
+        let job = Arc::new(job);
         let old = if kind == "scan" {
             slots.scan.replace(job.clone())
         } else {
@@ -679,6 +702,30 @@ mod tests {
         cancelled.finish(Err("cancelled".into()));
         assert_eq!(cancelled.page(0).status, "cancelled");
         assert_eq!(cancelled.page(0).path_checks.len(), 1);
+    }
+
+    #[test]
+    fn scan_and_import_apply_the_same_custom_keywords() {
+        let root = tempfile::tempdir().unwrap();
+        let game = root.path().join("星空 [全语音+DLC]");
+        std::fs::create_dir(&game).unwrap();
+        std::fs::write(game.join("Game.exe"), b"fixture").unwrap();
+        let tasks = TaskManager::default();
+        for kind in ["scan", "import_analysis"] {
+            let job = tasks
+                .begin_with_keywords(kind, root.path().display().to_string(), &["全语音".into()])
+                .unwrap();
+            if kind == "scan" {
+                run_scan(&job, 1, &[]).unwrap();
+            } else {
+                crate::importer::analyze(&job, &[game.display().to_string()], 1).unwrap();
+            }
+            job.finish(Ok(vec![]));
+            let candidate = job.candidates().pop().unwrap();
+            let labels = candidate.folder_tags.unwrap();
+            assert_eq!(labels.title, "星空");
+            assert_eq!(labels.tags, ["全语音", "DLC"]);
+        }
     }
 
     #[test]

@@ -24,6 +24,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/014_launch_arguments.sql"),
     include_str!("../migrations/015_mtool_strategy.sql"),
     include_str!("../migrations/016_folder_tags.sql"),
+    include_str!("../migrations/017_tag_keywords.sql"),
 ];
 
 mod organization;
@@ -273,10 +274,11 @@ impl Database {
         }
         let mut legacy_tags = Vec::new();
         if auto_tags.is_none() {
+            let keywords = crate::folder_tags::Keywords::new(&self.settings()?.custom_tag_keywords);
             if let Some(labels) = restored_path
                 .file_name()
                 .and_then(|n| n.to_str())
-                .and_then(crate::folder_tags::extract)
+                .and_then(|folder| keywords.extract(folder))
             {
                 let mut game = self.game(id)?;
                 game.tags.retain(|tag| !game.auto_tag_ids.contains(&tag.id));
@@ -452,7 +454,7 @@ impl Database {
 
     pub fn settings(&self) -> Result<Settings> {
         Ok(self.connection.query_row(
-            "SELECT game_root,mtool_root,mtool_injector,mtool_runtime,scan_workers FROM settings WHERE id=1",
+            "SELECT game_root,mtool_root,mtool_injector,mtool_runtime,scan_workers,custom_tag_keywords FROM settings WHERE id=1",
             [],
             |row| {
                 Ok(Settings {
@@ -461,12 +463,14 @@ impl Database {
                     mtool_injector: row.get(2)?,
                     mtool_runtime: row.get(3)?,
                     scan_workers: row.get(4)?,
+                    custom_tag_keywords: row.get::<_, String>(5)?.lines().map(str::to_owned).collect(),
                 })
             },
         )?)
     }
 
     pub fn save_settings(&self, mut settings: Settings) -> Result<Settings> {
+        settings.custom_tag_keywords = crate::folder_tags::validate(&settings.custom_tag_keywords)?;
         if ![1, 2, 4].contains(&settings.scan_workers) {
             return Err(Error::Validation("请选择 1、2 或 4 个扫描线程".into()));
         }
@@ -492,8 +496,8 @@ impl Database {
                 ));
             }
         }
-        self.connection.execute("UPDATE settings SET game_root=?1,mtool_root=?2,mtool_injector=?3,mtool_runtime=?4,scan_workers=?5 WHERE id=1",
-            params![settings.game_root, settings.mtool_root, settings.mtool_injector, settings.mtool_runtime,settings.scan_workers])?;
+        self.connection.execute("UPDATE settings SET game_root=?1,mtool_root=?2,mtool_injector=?3,mtool_runtime=?4,scan_workers=?5,custom_tag_keywords=?6 WHERE id=1",
+            params![settings.game_root, settings.mtool_root, settings.mtool_injector, settings.mtool_runtime,settings.scan_workers,settings.custom_tag_keywords.join("\n")])?;
         Ok(settings)
     }
 
@@ -1418,7 +1422,7 @@ mod tests {
         let before = serde_json::to_value(db.game(&id).unwrap()).unwrap();
         let history = db.launch_history(&id).unwrap();
         db.connection
-            .execute_batch("DROP TABLE folder_tag_state;ALTER TABLE games DROP COLUMN mtool_strategy; PRAGMA user_version=14;")
+            .execute_batch("ALTER TABLE settings DROP COLUMN custom_tag_keywords;DROP TABLE folder_tag_state;ALTER TABLE games DROP COLUMN mtool_strategy; PRAGMA user_version=14;")
             .unwrap();
         drop(db);
         let mut db = Database::open(&path).unwrap();
@@ -1480,7 +1484,7 @@ mod tests {
         let before = serde_json::to_value(db.game(&id).unwrap()).unwrap();
         let history = db.launch_history(&id).unwrap();
         db.connection
-            .execute_batch("DROP TABLE folder_tag_state;ALTER TABLE games DROP COLUMN mtool_strategy;ALTER TABLE games DROP COLUMN launch_arguments;PRAGMA user_version=13;")
+            .execute_batch("ALTER TABLE settings DROP COLUMN custom_tag_keywords;DROP TABLE folder_tag_state;ALTER TABLE games DROP COLUMN mtool_strategy;ALTER TABLE games DROP COLUMN launch_arguments;PRAGMA user_version=13;")
             .unwrap();
         drop(db);
         let mut db = Database::open(&path).unwrap();
@@ -1490,7 +1494,7 @@ mod tests {
             db.connection
                 .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            16
+            MIGRATIONS.len() as i64
         );
         let mut edit = draft(&db.game(&id).unwrap());
         edit.launch_arguments = Some(r#"-dx11 --profile "my saves""#.into());
@@ -1523,7 +1527,7 @@ mod tests {
             db.connection
                 .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            16
+            MIGRATIONS.len() as i64
         );
         assert!(db.games().unwrap().is_empty());
     }
@@ -1542,7 +1546,7 @@ mod tests {
             .unwrap();
         let before = serde_json::to_string(&db.games().unwrap()).unwrap();
         db.connection
-            .execute_batch("DROP TABLE folder_tag_state;ALTER TABLE games DROP COLUMN mtool_strategy;ALTER TABLE games DROP COLUMN launch_arguments;DROP TABLE game_tags;DROP TABLE library_tags;ALTER TABLE games DROP COLUMN favorite;DROP TABLE import_memories;PRAGMA user_version=11;")
+            .execute_batch("ALTER TABLE settings DROP COLUMN custom_tag_keywords;DROP TABLE folder_tag_state;ALTER TABLE games DROP COLUMN mtool_strategy;ALTER TABLE games DROP COLUMN launch_arguments;DROP TABLE game_tags;DROP TABLE library_tags;ALTER TABLE games DROP COLUMN favorite;DROP TABLE import_memories;PRAGMA user_version=11;")
             .unwrap();
         drop(db);
         let db = Database::open(&path).unwrap();
@@ -1552,7 +1556,7 @@ mod tests {
             db.connection
                 .query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))
                 .unwrap(),
-            16
+            MIGRATIONS.len() as i64
         );
         assert!(!db
             .connection
@@ -1721,7 +1725,7 @@ mod tests {
         }
         let before = serde_json::to_string(&db.games().unwrap()).unwrap();
         db.connection
-            .execute_batch("DROP TABLE folder_tag_state;ALTER TABLE games DROP COLUMN mtool_strategy;ALTER TABLE games DROP COLUMN launch_arguments;DROP TABLE game_tags;DROP TABLE library_tags;ALTER TABLE games DROP COLUMN favorite;DROP TABLE import_memories;DROP TABLE duplicate_reviews;")
+            .execute_batch("ALTER TABLE settings DROP COLUMN custom_tag_keywords;DROP TABLE folder_tag_state;ALTER TABLE games DROP COLUMN mtool_strategy;ALTER TABLE games DROP COLUMN launch_arguments;DROP TABLE game_tags;DROP TABLE library_tags;ALTER TABLE games DROP COLUMN favorite;DROP TABLE import_memories;DROP TABLE duplicate_reviews;")
             .unwrap();
         db.connection
             .execute_batch(include_str!("../migrations/010_duplicate_ignores.sql"))
@@ -1766,7 +1770,7 @@ mod tests {
         let before = serde_json::to_string(&db.games().unwrap()).unwrap();
         db.connection
             .execute_batch(
-                "DROP TABLE folder_tag_state;ALTER TABLE games DROP COLUMN mtool_strategy;ALTER TABLE games DROP COLUMN launch_arguments;DROP TABLE game_tags;DROP TABLE library_tags;ALTER TABLE games DROP COLUMN favorite;DROP TABLE import_memories;DROP TABLE duplicate_reviews;PRAGMA user_version=9;",
+                "ALTER TABLE settings DROP COLUMN custom_tag_keywords;DROP TABLE folder_tag_state;ALTER TABLE games DROP COLUMN mtool_strategy;ALTER TABLE games DROP COLUMN launch_arguments;DROP TABLE game_tags;DROP TABLE library_tags;ALTER TABLE games DROP COLUMN favorite;DROP TABLE import_memories;DROP TABLE duplicate_reviews;PRAGMA user_version=9;",
             )
             .unwrap();
         drop(db);
@@ -1797,7 +1801,7 @@ mod tests {
             db.connection
                 .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            16
+            MIGRATIONS.len() as i64
         );
         assert!(!db
             .connection
@@ -1823,7 +1827,7 @@ mod tests {
         let history = db.launch_history(&id).unwrap();
         db.connection
             .execute_batch(
-                "DROP TABLE folder_tag_state;ALTER TABLE games DROP COLUMN mtool_strategy;ALTER TABLE games DROP COLUMN launch_arguments;DROP TABLE game_tags;DROP TABLE library_tags;ALTER TABLE games DROP COLUMN favorite;DROP TABLE import_memories;DROP TABLE duplicate_reviews;DROP TABLE version_history;PRAGMA user_version=8;",
+                "ALTER TABLE settings DROP COLUMN custom_tag_keywords;DROP TABLE folder_tag_state;ALTER TABLE games DROP COLUMN mtool_strategy;ALTER TABLE games DROP COLUMN launch_arguments;DROP TABLE game_tags;DROP TABLE library_tags;ALTER TABLE games DROP COLUMN favorite;DROP TABLE import_memories;DROP TABLE duplicate_reviews;DROP TABLE version_history;PRAGMA user_version=8;",
             )
             .unwrap();
         drop(db);
@@ -1838,7 +1842,7 @@ mod tests {
             db.connection
                 .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            16
+            MIGRATIONS.len() as i64
         );
         assert!(!db
             .connection
@@ -2368,7 +2372,7 @@ mod tests {
             db.connection
                 .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            16
+            MIGRATIONS.len() as i64
         );
     }
     #[test]
@@ -3073,6 +3077,8 @@ mod tests {
         );
         assert_eq!(db.game("old").unwrap().current_version, "Final");
         let mut settings = db.settings().unwrap();
+        assert!(settings.custom_tag_keywords.is_empty());
+        settings.custom_tag_keywords = vec!["全语音".into(), "Live2D".into(), "ＤＬＣ".into()];
         settings.scan_workers = 4;
         db.save_settings(settings.clone()).unwrap();
         settings.scan_workers = 8;
@@ -3081,8 +3087,14 @@ mod tests {
         drop(db);
         let mut db = Database::open(&path).unwrap();
         assert_eq!(db.settings().unwrap().scan_workers, 4);
+        assert_eq!(
+            db.settings().unwrap().custom_tag_keywords,
+            ["全语音", "Live2D"]
+        );
         assert_eq!(db.games().unwrap().len(), 1);
-        assert_eq!(db.clear_library().unwrap().settings.scan_workers, 2);
+        let reset = db.clear_library().unwrap().settings;
+        assert_eq!(reset.scan_workers, 2);
+        assert!(reset.custom_tag_keywords.is_empty());
         assert!(db.games().unwrap().is_empty());
         drop(db);
         assert_eq!(

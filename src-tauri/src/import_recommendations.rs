@@ -125,13 +125,21 @@ impl MatchEvidence {
 
 impl<'a> MatchIndex<'a> {
     pub fn new(games: &'a [Game]) -> Self {
+        Self::with_memories(games, &[])
+    }
+
+    pub(crate) fn build(
+        games: &'a [Game],
+        memories: &[ImportMemory],
+        keywords: &crate::folder_tags::Keywords,
+    ) -> Self {
         let mut index = Self {
             games: Vec::new(),
             game_positions: HashMap::new(),
             postings: HashMap::new(),
             word_frequency: HashMap::new(),
             identities: HashMap::new(),
-            memories: MemoryIndex::default(),
+            memories: MemoryIndex::new(memories),
         };
         for (position, game) in games.iter().enumerate() {
             index.game_positions.insert(game.id.clone(), position);
@@ -142,7 +150,7 @@ impl<'a> MatchIndex<'a> {
             // A cleaned display title must not erase an edition boundary during matching.
             let edition = folder
                 .as_deref()
-                .and_then(crate::folder_tags::extract)
+                .and_then(|folder| keywords.extract(folder))
                 .filter(|info| {
                     info.tags
                         .iter()
@@ -191,9 +199,7 @@ impl<'a> MatchIndex<'a> {
     }
 
     pub fn with_memories(games: &'a [Game], memories: &[ImportMemory]) -> Self {
-        let mut index = Self::new(games);
-        index.memories = MemoryIndex::new(memories);
-        index
+        Self::build(games, memories, crate::folder_tags::builtins())
     }
 
     fn identity(&mut self, root: &str, work: &str, exe: Option<&str>) -> Vec<String> {

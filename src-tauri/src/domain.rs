@@ -78,6 +78,8 @@ pub struct Settings {
     pub mtool_runtime: String,
     #[serde(default = "default_scan_workers")]
     pub scan_workers: usize,
+    #[serde(default)]
+    pub custom_tag_keywords: Vec<String>,
 }
 
 fn default_scan_workers() -> usize {
@@ -92,6 +94,7 @@ impl Default for Settings {
             mtool_injector: String::new(),
             mtool_runtime: String::new(),
             scan_workers: default_scan_workers(),
+            custom_tag_keywords: vec![],
         }
     }
 }

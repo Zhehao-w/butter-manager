@@ -29,15 +29,18 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function visible(elements: Element[], isIntersecting = true) {
+function visible(elements: Element[], offscreen: Element[] = []) {
   act(() =>
     notify(
-      elements.map((target) => ({ target, isIntersecting }) as IntersectionObserverEntry),
+      [...offscreen, ...elements].map(
+        (target) =>
+          ({ target, isIntersecting: elements.includes(target) }) as IntersectionObserverEntry,
+      ),
       {} as IntersectionObserver,
     ),
   );
 }
-it('loads only visible games, shares requests and skips queued rows scrolled out of view', async () => {
+it('shares requests and skips offscreen games outside a virtual list', async () => {
   const { container } = render(
     <>
       {['one', 'one', 'two', 'three', 'four'].map((id, index) => (
@@ -48,9 +51,23 @@ it('loads only visible games, shares requests and skips queued rows scrolled out
   const marks = Array.from(container.querySelectorAll('.game-mark'));
   expect(api.gameIcon).not.toHaveBeenCalled();
   visible(marks.slice(0, 4));
-  visible([marks[3]], false);
+  visible([], [marks[3]]);
   await waitFor(() => expect(container.querySelectorAll('img')).toHaveLength(3));
   expect(vi.mocked(api.gameIcon).mock.calls).toEqual([['one'], ['two']]);
+});
+it('prioritizes visible rows, drops unmounted preloads and reuses icons in cards', async () => {
+  const rows = (ids: string[]) =>
+    ids.map((id) => <GameMark key={id} game={makeGame({ id })} preload />);
+  const { container, rerender } = render(rows(['near', 'skipped', 'one', 'two']));
+  const marks = Array.from(container.querySelectorAll('.game-mark'));
+  visible(marks.slice(2), marks.slice(0, 2));
+  expect(vi.mocked(api.gameIcon).mock.calls).toEqual([['one'], ['two']]);
+  rerender(rows(['near', 'one', 'two']));
+  await waitFor(() => expect(container.querySelectorAll('img')).toHaveLength(3));
+  rerender(<GameMark game={makeGame({ id: 'near' })} large />);
+  expect(container.querySelector('img')?.src).toBe(auto.url);
+  visible([container.querySelector('.game-mark')!]);
+  expect(vi.mocked(api.gameIcon).mock.calls).toEqual([['one'], ['two'], ['near']]);
 });
 it('keeps the list unchanged until save, restores the default and refreshes after update', async () => {
   const game = makeGame();

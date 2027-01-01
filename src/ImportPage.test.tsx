@@ -121,6 +121,7 @@ describe('batch import flow', () => {
   it('uses an explicitly selected batch as the direct import launcher', async () => {
     const executable = '包装\\启动游戏.BAT';
     vi.mocked(api.chooseLaunchFile).mockResolvedValue(executable);
+    vi.mocked(api.selectedLaunchEngine).mockResolvedValue('Unknown');
     renderNewImport();
     await expandSettings('启动配置');
     fireEvent.click(screen.getByRole('checkbox', { name: '公共 MTool' }));
@@ -2027,26 +2028,52 @@ it('only reports a version lookup failure for the current file and discards it a
   });
   expect(submitted).not.toHaveProperty('versionError');
 });
-it('refreshes an inferred version when the executable changes', async () => {
-  vi.mocked(api.suggestVersion).mockResolvedValue(['v2.0', 'file_name']);
-  vi.mocked(api.selectedLaunchEngine).mockResolvedValue('Unity');
-  vi.mocked(api.chooseLaunchFile).mockResolvedValue('Game-v2.0.exe');
-  renderNewImport();
-  await expandSettings('启动配置');
-  fireEvent.click(screen.getByRole('button', { name: '更改启动文件' }));
-  await screen.findAllByText('Game-v2.0.exe');
-  await expandSettings('基本信息');
-  expect((screen.getByRole('textbox', { name: '版本' }) as HTMLInputElement).value).toBe('v2.0');
-});
+it.each([false, true])(
+  'refreshes the version and respects manual engine selection (%s) when switching to HTML',
+  async (manual) => {
+    const executable = 'Bonus/Story.html';
+    vi.mocked(api.job).mockResolvedValue({
+      ...page,
+      changes: [{ ...candidate, engine: 'RPG Maker MV', mtool_detected: true }],
+    });
+    vi.mocked(api.suggestVersion).mockResolvedValue(['v2.0', 'file_name']);
+    vi.mocked(api.selectedLaunchEngine).mockResolvedValue('HTML');
+    vi.mocked(api.chooseLaunchFile).mockResolvedValue(executable);
+    renderNewImport();
+    if (manual) {
+      await expandSettings('基本信息');
+      fireEvent.change(screen.getByRole('combobox', { name: '引擎' }), {
+        target: { value: 'Unity' },
+      });
+    }
+    await expandSettings('启动配置');
+    fireEvent.click(screen.getByRole('button', { name: '更改启动文件' }));
+    await screen.findAllByText(executable);
+    if (manual) expect(api.selectedLaunchEngine).not.toHaveBeenCalled();
+    else expect(api.selectedLaunchEngine).toHaveBeenCalledWith(candidate.install_path, executable);
+    await expandSettings('基本信息');
+    expect((screen.getByRole('textbox', { name: '版本' }) as HTMLInputElement).value).toBe('v2.0');
+    await waitForEnabledButton('预览导入与更新（1）');
+    fireEvent.click(screen.getByRole('button', { name: '预览导入与更新（1）' }));
+    expect(vi.mocked(api.importPlan).mock.calls[0][1][0]).toMatchObject({
+      executable,
+      engine: manual ? 'Unity' : 'HTML',
+      mtool: false,
+    });
+  },
+);
 
-it('drops inherited engine and strategy when unlinking a recovered alternate EXE', async () => {
+it.each([
+  { executable: 'other.exe', detected: 'Unknown', mtool: true },
+  { executable: 'Bonus/Story.html', detected: 'HTML', mtool: false },
+])('unlinks recovered $executable', async ({ executable, detected, mtool }) => {
   const old = makeGame({ engine: 'RPG Developer Bakin', mtool_strategy: 'BAKIN' });
   const selection = {
     ...plan.items[0].selection,
     existing_id: old.id,
-    executable: 'other.exe',
+    executable,
     engine: old.engine,
-    mtool: true,
+    mtool,
   };
   const update = {
     old,
@@ -2068,11 +2095,11 @@ it('drops inherited engine and strategy when unlinking a recovered alternate EXE
     { ...plan, items: [{ ...plan.items[0], selection, update }] },
   ]);
   vi.mocked(api.discardImportPlan).mockResolvedValue(undefined);
-  vi.mocked(api.selectedLaunchEngine).mockResolvedValue('Unknown');
+  vi.mocked(api.selectedLaunchEngine).mockResolvedValue(detected);
   render(<ImportPage {...props()} games={[old]} />);
   fireEvent.click(await screen.findByRole('button', { name: /查看导入预览/ }));
   expect(await screen.findByText('迁移存档：Save')).toBeTruthy();
-  expect(screen.getByText(/未配置公共 MTool，入库后暂时无法启动/)).toBeTruthy();
+  expect(!!screen.queryByText(/未配置公共 MTool，入库后暂时无法启动/)).toBe(mtool);
   fireEvent.click(screen.getByRole('button', { name: '返回调整' }));
   await expandSettings('游戏关联');
   fireEvent.click(screen.getByRole('button', { name: '改为新游戏' }));
@@ -2081,8 +2108,8 @@ it('drops inherited engine and strategy when unlinking a recovered alternate EXE
   await waitFor(() => expect(api.importPlan).toHaveBeenCalledOnce());
   expect(vi.mocked(api.importPlan).mock.calls[0][1][0]).toMatchObject({
     existing_id: null,
-    executable: 'other.exe',
-    engine: 'Unknown',
+    executable,
+    engine: detected,
     mtool_strategy: 'INJECT',
   });
 });

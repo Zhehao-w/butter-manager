@@ -74,10 +74,9 @@ export function ImportLaunchFields({
                   update(importQsp(choice, candidate, file));
                   return;
                 }
-                const exe = launchFileKind(file) === 'exe';
                 const change: Partial<ImportDraft> = { executable: file };
-                if (!exe) change.mtool = false;
-                else if (!choice.engine_override) {
+                if (launchFileKind(file) !== 'exe') change.mtool = false;
+                if (!choice.engine_override) {
                   const original = file === suggestedPlayer(candidate);
                   const detected = original
                     ? candidate.engine

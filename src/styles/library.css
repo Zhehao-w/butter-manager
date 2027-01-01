@@ -1098,7 +1098,8 @@ tbody tr:not(:last-child) td {
   border-radius: 18%;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .game-mark img {
+  .game-icon-edit .game-mark img,
+  .game-icon-options .game-mark img {
     animation: content-enter var(--motion-fast) ease-out;
   }
 }

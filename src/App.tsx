@@ -1387,7 +1387,7 @@ export default function App() {
                           <td className="library-game-cell">
                             {itemControls(g)}
                             <div className="game-identity">
-                              <GameMark game={g} />
+                              <GameMark game={g} preload={virtualized} />
                               <div className="game-identity-text">
                                 <button className="game-link" title={g.display_title}>
                                   {g.display_title}
@@ -1492,7 +1492,7 @@ export default function App() {
                               }}
                             >
                               {itemControls(g)}
-                              <GameMark game={g} large />
+                              <GameMark game={g} large preload={virtualized} />
                               <button
                                 type="button"
                                 className="game-card-title"

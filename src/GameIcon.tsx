@@ -6,29 +6,46 @@ import { Icon, Modal, engineTone } from './ui';
 
 type Listener = (icon: GameIcon | null) => void;
 const memory = new Map<string, GameIcon | null>();
+// Base64 data URLs are ASCII. Bound the encoded payload as well as the entry count.
+let cachedBytes = 0;
 const listeners = new Map<string, Set<Listener>>();
 const queue = new Map<string, string>();
+const preloads = new Map<string, string>();
 const loading = new Map<string, Promise<GameIcon | null>>();
 const elements = new Map<Element, (visible: boolean) => void>();
 let observer: IntersectionObserver | undefined;
 
-function publish(key: string, icon: GameIcon | null) {
+function evict(key: string) {
+  cachedBytes -= memory.get(key)?.url.length ?? 0;
   memory.delete(key);
+}
+
+function publish(key: string, icon: GameIcon | null) {
+  evict(key);
   memory.set(key, icon);
-  if (memory.size > 128) memory.delete(memory.keys().next().value!);
+  cachedBytes += icon?.url.length ?? 0;
+  while (memory.size > 1024 || cachedBytes > 32 * 1024 * 1024) evict(memory.keys().next().value!);
   listeners.get(key)?.forEach((set) => set(icon));
 }
 
 export function clearGameIcons() {
   memory.clear();
+  cachedBytes = 0;
   queue.clear();
+  preloads.clear();
   loading.clear();
 }
 
+function dequeue(key: string) {
+  queue.delete(key);
+  preloads.delete(key);
+}
+
 function pump() {
-  while (loading.size < 2 && queue.size) {
-    const [key, id] = queue.entries().next().value!;
-    queue.delete(key);
+  while (loading.size < 2 && (queue.size || preloads.size)) {
+    const next = queue.size ? queue : preloads;
+    const [key, id] = next.entries().next().value!;
+    next.delete(key);
     const request = api.gameIcon(id);
     loading.set(key, request);
     void request
@@ -42,7 +59,7 @@ function pump() {
   }
 }
 
-function useGameIcon(game: Game) {
+function useGameIcon(game: Game, preload = false) {
   const key = JSON.stringify([
     game.id,
     game.install_path,
@@ -65,12 +82,13 @@ function useGameIcon(game: Game) {
       subscribers?.delete(update);
       if (!subscribers?.size) {
         listeners.delete(key);
-        queue.delete(key);
+        dequeue(key);
       }
     }
     elements.set(element, (visible) => {
-      if (!visible) return unsubscribe();
+      if (!visible && !preload) return unsubscribe();
       const subscribers = listeners.get(key) ?? new Set<Listener>();
+      if (subscribers.has(update) && memory.has(key)) return;
       listeners.set(key, subscribers);
       subscribers.add(update);
       if (memory.has(key)) {
@@ -79,12 +97,14 @@ function useGameIcon(game: Game) {
         memory.set(key, cached);
         update(cached);
       } else if (!loading.has(key)) {
-        queue.set(key, id);
-        pump();
+        dequeue(key);
+        (visible ? queue : preloads).set(key, id);
       }
     });
     observer ??= new IntersectionObserver((entries) => {
       for (const entry of entries) elements.get(entry.target)?.(entry.isIntersecting);
+      // Enqueue the entire frame before starting work so visible rows always go first.
+      pump();
     });
     observer.observe(element);
     return () => {
@@ -96,7 +116,7 @@ function useGameIcon(game: Game) {
         observer = undefined;
       }
     };
-  }, [key, id]);
+  }, [key, id, preload]);
   // Keep this game's image in place while a saved edit refreshes its metadata.
   const icon = memory.has(key) ? memory.get(key) : current?.id === id ? current.icon : undefined;
   return { ref, key, icon };
@@ -123,8 +143,16 @@ function mark(
   );
 }
 
-export function GameMark({ game, large = false }: { game: Game; large?: boolean }) {
-  const { ref, icon } = useGameIcon(game);
+export function GameMark({
+  game,
+  large = false,
+  preload = false,
+}: {
+  game: Game;
+  large?: boolean;
+  preload?: boolean;
+}) {
+  const { ref, icon } = useGameIcon(game, preload);
   return mark(game, icon, large, ref);
 }
 
@@ -196,7 +224,7 @@ export function GameIconButton({ game, onSaved }: { game: Game; onSaved: () => v
                         draft?.source === 'custom' ? draft.url : null,
                       );
                       loading.delete(key);
-                      queue.delete(key);
+                      dequeue(key);
                       publish(key, draft);
                       pump();
                       close();

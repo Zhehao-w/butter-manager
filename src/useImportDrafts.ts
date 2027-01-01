@@ -1,6 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
 import { api } from './api';
-import { launchFileKind } from './library';
 import { requestVersion } from './scan';
 import { associate, mergeCandidate, versionFile, type ImportDraft } from './importDraft';
 import type { ImportMatch, ImportPlan, ScanCandidate } from './types';
@@ -127,8 +126,7 @@ export function useImportDrafts() {
         !choices[source] &&
         !engine_override &&
         !external_player &&
-        engine === update?.old?.engine &&
-        launchFileKind(executable) === 'exe'
+        engine === update?.old?.engine
       ) {
         selections.push({
           ...selection,
